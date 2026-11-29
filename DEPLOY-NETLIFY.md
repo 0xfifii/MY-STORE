@@ -1,0 +1,37 @@
+# Running Palm Store on Netlify
+
+The app is ready for Netlify: `netlify.toml` sets the build, Netlify's own Next.js adapter is used
+automatically, and `netlify/functions/daily-report.mjs` sends the scheduled reports every hour.
+The database stays where it is (Neon), so all data carries over.
+
+## 1. Create the site
+1. Sign up at netlify.com with your GitHub account (Free plan).
+2. **Add new project → Import an existing project → GitHub →** `0xfifii/MY-STORE`, branch `main`.
+3. Leave the build settings as Netlify fills them in (they come from `netlify.toml`).
+4. Before pressing Deploy, open **Environment variables** and add the ones below.
+
+## 2. Environment variables
+Copy the values from Vercel (Project → Settings → Environment Variables).
+
+| Name | Value |
+| --- | --- |
+| `DATABASE_URL` | Your Neon connection string (the "pooled" one, with `-pooler` in the host, is best). |
+| `DATABASE_POOL_MAX` | `3` |
+| `CRON_SECRET` | Same as on Vercel (any random text of 16+ characters). |
+| `APP_URL` | Your Netlify address, e.g. `https://palmstore.netlify.app` (set after you pick the site name). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | Only if you set these on Vercel (email). |
+| `PAYSTACK_SECRET_KEY` | Only if you use Paystack. |
+
+`DISABLE_INTERNAL_SCHEDULER` is already set in `netlify.toml`.
+
+## 3. After the first deploy
+- **Site configuration → Change site name** to e.g. `palmstore` (address becomes `palmstore.netlify.app`),
+  then set `APP_URL` to that address and redeploy once.
+- Paystack (if used): change the callback/webhook address in the Paystack dashboard to the new address.
+- Staff: give them the new link. On phones, remove the old home-screen app and add the new one.
+
+## Free plan budget
+The Free plan gives 300 credits a month and stops at that limit. A production deploy costs 15 credits,
+so about 20 deploys a month. Everyday use (pages, reports, scheduled reports) costs very little.
+To save credits, group changes into fewer deploys, or turn off automatic deploys
+(**Site configuration → Build & deploy → Stop builds**) and press **Trigger deploy** when ready.

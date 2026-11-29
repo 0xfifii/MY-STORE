@@ -106,7 +106,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 /** Public address of the app, used for the logo image in emails (Gmail and Outlook block embedded SVG/data images). */
 export function publicBaseUrl() {
-  const u = process.env.APP_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || "my-store-p899.vercel.app";
+  const u = process.env.APP_URL || process.env.URL /* Netlify */ || process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || "my-store-p899.vercel.app";
   return (u.startsWith("http") ? u : `https://${u}`).replace(/\/$/, "");
 }
 

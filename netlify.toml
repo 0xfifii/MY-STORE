@@ -1,0 +1,17 @@
+# Palm Store on Netlify.
+# Netlify detects Next.js and uses its official Next.js adapter automatically (no plugin to install).
+# Settings to add in Netlify (Site configuration > Environment variables) are listed in DEPLOY-NETLIFY.md.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Netlify functions don't stay running between visits, so the scheduled function below
+  # runs the daily/weekly/monthly reports instead of the in-app timer.
+  DISABLE_INTERNAL_SCHEDULER = "true"
+
+[functions]
+  # Fonts used to draw PDF reports.
+  included_files = ["assets/fonts/**"]

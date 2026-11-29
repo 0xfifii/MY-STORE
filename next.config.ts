@@ -23,7 +23,8 @@ function dependencyGlobs(roots: string[]): string[] {
 const reportFiles = ["./assets/fonts/**", ...dependencyGlobs(["pdfmake", "exceljs"])];
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // Self-contained server for Docker/Vercel-style hosts. On Netlify its own Next.js adapter packages the app instead.
+  output: process.env.NETLIFY ? undefined : "standalone",
   // pdfmake/pdfkit read font metric files from disk at runtime; keep them unbundled.
   serverExternalPackages: ["pdfmake", "pdfkit", "exceljs"],
   outputFileTracingIncludes: {
@@ -34,6 +35,12 @@ const nextConfig: NextConfig = {
     "/api/mail/**": reportFiles,
     "/api/settings/**": reportFiles,
   },
+  // Not needed at run time; leaving them out keeps the server small enough for Netlify's 50 MB function limit.
+  outputFileTracingExcludes: {
+    "*": ["node_modules/@img/**", "node_modules/sharp/**", "node_modules/typescript/**", "node_modules/@typescript-eslint/**", "node_modules/eslint*/**"],
+  },
+  // Item photos are served by the app itself; Next's image resizer (sharp) isn't used.
+  images: { unoptimized: true },
   poweredByHeader: false,
   async headers() {
     return [

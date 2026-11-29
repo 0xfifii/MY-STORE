@@ -5,6 +5,7 @@ import { getSettings } from "./settings";
 
 export function appUrl(req?: Request) {
   if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
+  if (process.env.URL) return process.env.URL.replace(/\/$/, ""); // Netlify's site address
   if (req) return new URL(req.url).origin;
   return "";
 }
