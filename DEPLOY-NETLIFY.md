@@ -35,3 +35,17 @@ The Free plan gives 300 credits a month and stops at that limit. A production de
 so about 20 deploys a month. Everyday use (pages, reports, scheduled reports) costs very little.
 To save credits, group changes into fewer deploys, or turn off automatic deploys
 (**Site configuration → Build & deploy → Stop builds**) and press **Trigger deploy** when ready.
+
+---
+
+# Running Palm Store on Vercel (any account)
+
+`vercel.json` already sets everything: the app runs in Frankfurt (`fra1`, next to the Neon database)
+and Vercel calls the daily report once a day.
+
+1. Sign up at vercel.com (Hobby plan) and connect the GitHub account that owns `0xfifii/MY-STORE`.
+2. **Add New → Project → Import** `MY-STORE`. Framework: Next.js (detected). Don't change the build settings.
+3. Environment variables: `DATABASE_URL` (Neon), `CRON_SECRET` (16+ random characters),
+   `DISABLE_INTERNAL_SCHEDULER` = `true`, `APP_URL` (the new address), and the `SMTP_…` / `PAYSTACK_SECRET_KEY` ones if used.
+4. Deploy, then **Settings → General → Project Name** (e.g. `palmstore` → `palmstore.vercel.app`),
+   set `APP_URL` to that address and redeploy once.
