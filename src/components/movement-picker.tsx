@@ -52,16 +52,16 @@ export function MovementPicker({ kind = "movement" }: { kind?: "movement" | "ful
       {mode === "day" && (
         <label className="block">
           <span className="sr-only">Day</span>
-          <input type="date" value={day} max={today || undefined} onChange={(e) => setDay(e.target.value)} className={input} aria-label="Day" />
+          <input type="date" min="2026-01-01" value={day} max={today || undefined} onChange={(e) => setDay(e.target.value)} className={input} aria-label="Day" />
         </label>
       )}
       {mode === "month" && (
-        <input type="month" value={month} max={today.slice(0, 7) || undefined} onChange={(e) => setMonth(e.target.value)} className={input} aria-label="Month" />
+        <input type="month" min="2026-01" value={month} max={today.slice(0, 7) || undefined} onChange={(e) => setMonth(e.target.value)} className={input} aria-label="Month" />
       )}
       {mode === "range" && (
         <div className="grid grid-cols-2 gap-2">
-          <input type="date" value={from} max={to || today || undefined} onChange={(e) => setFrom(e.target.value)} className={input} aria-label="From" />
-          <input type="date" value={to} min={from || undefined} max={today || undefined} onChange={(e) => setTo(e.target.value)} className={input} aria-label="To" />
+          <input type="date" min="2026-01-01" value={from} max={to || today || undefined} onChange={(e) => setFrom(e.target.value)} className={input} aria-label="From" />
+          <input type="date" value={to} min={from || "2026-01-01"} max={today || undefined} onChange={(e) => setTo(e.target.value)} className={input} aria-label="To" />
         </div>
       )}
 

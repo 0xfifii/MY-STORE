@@ -63,7 +63,7 @@ export async function generateAndStore(
        ON CONFLICT DO NOTHING
        RETURNING id::text`,
       [title, params.kind, params.from, params.to,
-       JSON.stringify({ item: params.itemId ?? null, category: params.categoryId ?? null }),
+       JSON.stringify({ item: params.itemId ?? null, category: params.categoryId ?? null, company: params.company ?? null, reason: params.reason ?? null }),
        format, fileName, content, content.length, opts.trigger, opts.userId ?? null, periodType],
     );
     return { ok: true as const, id: row?.id ?? null, fileName, content, skipped: !row };
@@ -103,6 +103,7 @@ export async function runScheduledReports(now = new Date()) {
     const day = settings.auto_report_covers === "previous_day" ? addDays(today, -1) : today;
     periods.push({ type: "day", params: { from: day, to: day, kind: "full", periodType: "day" } });
     periods.push({ type: "day", params: { from: day, to: day, kind: "movement", periodType: "day" } });
+    periods.push({ type: "day", params: { from: day, to: day, kind: "stock_out", periodType: "day" } });
   }
   if (settings.auto_weekly_enabled) {
     const from = addDays(weekStart(today), -7);

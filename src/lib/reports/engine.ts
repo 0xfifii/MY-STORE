@@ -3,7 +3,10 @@ import "server-only";
 import { query, queryOne } from "../db";
 import { getSettings, type StoreSettings } from "../settings";
 import { TXN_SELECT, type TxnRow } from "../inventory";
-import { addDays, formatDate, todayIn } from "../format";
+import { addDays, formatDate, reasonLabel, todayIn } from "../format";
+
+/** The first day reports can cover. */
+export const REPORTS_START = "2026-01-01";
 
 export type ReportKind = "full" | "movement" | "stock_in" | "stock_out" | "balance";
 
@@ -15,6 +18,10 @@ export type ReportParams = {
   categoryId?: number | null;
   /** What the user asked for (a Monday's "this week" is still a weekly report). */
   periodType?: PeriodType;
+  /** Stock out only for this company (Palmspring or Palm Bite). Stock balances stay the whole store's. */
+  company?: string | null;
+  /** Stock out only for this reason (e.g. kitchen_usage). */
+  reason?: string | null;
 };
 
 export type BalanceRow = {
@@ -154,6 +161,9 @@ export function normaliseParams(raw: Record<string, string | null | undefined>, 
   }
   from = from ?? today;
   to = to ?? from;
+  // Palm Store's records start in 2026: nothing earlier can be reported.
+  if (from < REPORTS_START) from = REPORTS_START;
+  if (to < REPORTS_START) to = REPORTS_START;
   if (to < from) [from, to] = [to, from];
   // Reports can't cover the future: a current week/month runs to today.
   if (to > today) to = today;
@@ -166,7 +176,9 @@ export function normaliseParams(raw: Record<string, string | null | undefined>, 
     : ["week", "this_week", "last_week"].includes(raw.preset ?? "") ? "week"
     : ["month", "this_month", "last_month"].includes(raw.preset ?? "") ? "month"
     : undefined;
-  return { from, to, kind, itemId, categoryId, periodType };
+  const company = raw.company && raw.company.trim().length <= 80 ? raw.company.trim() : null;
+  const reason = raw.reason && /^[a-z_]{2,40}$/.test(raw.reason) ? raw.reason : null;
+  return { from, to, kind, itemId, categoryId, periodType, company, reason };
 }
 
 /**
@@ -185,6 +197,8 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
   // Opening stock (recorded on the opening stock day) and the reset's re-pricing of it belong to the opening
   // balance, not to Stock In: on that day Stock In shows 0 and the Opening balance carries its value.
   const OPEN = `((${OPENING_DAY_STOCK}) OR (t.txn_type = 'revaluation' AND t.correction_reason LIKE 'Opening stock valued%'))`;
+  const OUTF = `($6::text IS NULL OR lower(t.company) = lower($6::text)) AND ($7::text IS NULL OR t.reason = $7::text)`;
+  const INF = `($6::text IS NULL OR lower(t.company) = lower($6::text))`;
   const balanceCte = `
     WITH bounds AS (
       SELECT ($1::date)::timestamp AT TIME ZONE $3 AS s,
@@ -194,10 +208,14 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
       SELECT t.item_id,
         coalesce(sum(t.direction * t.quantity)    FILTER (WHERE t.occurred_at < b.s OR ${OPEN}), 0) AS opening_qty,
         coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.occurred_at < b.s OR ${OPEN}), 0) AS opening_value,
-        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
-        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_value,
-        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_qty,
-        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_value,
+        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND ${INF} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
+        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND ${INF} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_value,
+        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_all_qty,
+        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_all_value,
+        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_out' AND ${OUTF} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_qty,
+        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out' AND ${OUTF} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_value,
+        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_all_qty,
+        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_all_value,
         coalesce(sum(t.direction * t.quantity)    FILTER (WHERE t.txn_type='reversal' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS adj_qty,
         coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.txn_type IN ('reversal','revaluation') AND NOT ${OPEN} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS adj_value
       FROM stock_transactions t CROSS JOIN bounds b
@@ -210,6 +228,8 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
              coalesce(a.opening_qty, 0) AS opening_qty, coalesce(a.opening_value, 0) AS opening_value,
              coalesce(a.in_qty, 0) AS in_qty, coalesce(a.in_value, 0) AS in_value,
              coalesce(a.out_qty, 0) AS out_qty, coalesce(a.out_value, 0) AS out_value,
+             coalesce(a.in_all_qty, 0) AS in_all_qty, coalesce(a.in_all_value, 0) AS in_all_value,
+             coalesce(a.out_all_qty, 0) AS out_all_qty, coalesce(a.out_all_value, 0) AS out_all_value,
              coalesce(a.adj_qty, 0) AS adj_qty, coalesce(a.adj_value, 0) AS adj_value
         FROM items i
         JOIN units u ON u.id = i.unit_id
@@ -220,12 +240,17 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     ),
     final AS (
       SELECT *,
-             opening_qty + in_qty - out_qty + adj_qty AS closing_qty,
-             opening_value + in_value - out_value + adj_value AS closing_value
+             opening_qty + in_all_qty - out_all_qty + adj_qty AS closing_qty,
+             opening_value + in_all_value - out_all_value + adj_value AS closing_value
         FROM rows
-       WHERE NOT (archived AND opening_qty = 0 AND in_qty = 0 AND out_qty = 0 AND adj_qty = 0)
+       WHERE NOT (archived AND opening_qty = 0 AND in_all_qty = 0 AND out_all_qty = 0 AND adj_qty = 0)
     )`;
   const args = [params.from, endExclusive, tz, params.itemId ?? null, params.categoryId ?? null];
+  const outArgs = [...args, params.company ?? null, params.reason ?? null];
+  const sameCo = (t: { company: string | null }) => !params.company || (t.company ?? "").toLowerCase() === params.company.toLowerCase();
+  const outMatch = (t: { txn_type: string; company: string | null; reason: string | null }) =>
+    t.txn_type === "stock_in" ? sameCo(t)
+    : t.txn_type !== "stock_out" || (sameCo(t) && (!params.reason || t.reason === params.reason));
 
   const balances = await query<BalanceRow>(
     `${balanceCte}
@@ -239,7 +264,7 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
             trim_scale(min_stock_level)::text AS min_stock_level,
             CASE WHEN closing_qty <= 0 THEN 'out' WHEN closing_qty <= min_stock_level THEN 'low' ELSE 'in_stock' END AS status
        FROM final ORDER BY lower(name), sku`,
-    args,
+    outArgs,
   );
 
   const totals = await queryOne<{
@@ -256,7 +281,7 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
             count(*) FILTER (WHERE in_qty > 0)::int AS items_received,
             count(*) FILTER (WHERE out_qty > 0)::int AS items_issued
        FROM final`,
-    args,
+    outArgs,
   );
 
   const txnWhere = `
@@ -270,21 +295,23 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
   const dayList: string[] = [];
   for (let d = params.from; d <= params.to && dayList.length < 92; d = addDays(d, 1)) dayList.push(d);
   if (balances.length) {
-    const moves = await query<{ item_id: string; day: string; in_q: string; op_q: string; out_q: string; adj_q: string; in_v: string; out_v: string }>(
+    const moves = await query<{ item_id: string; day: string; in_q: string; op_q: string; out_q: string; out_all_q: string; in_all_q: string; adj_q: string; in_v: string; out_v: string }>(
       `SELECT t.item_id, to_char((t.occurred_at AT TIME ZONE $3)::date, 'YYYY-MM-DD') AS day,
-              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::text AS in_q,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND ${INF}), 0)::text AS in_q,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::text AS in_all_q,
               coalesce(sum(t.quantity) FILTER (WHERE ${OPENING_DAY_STOCK}), 0)::text AS op_q,
-              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_out'), 0)::text AS out_q,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_out' AND ${OUTF}), 0)::text AS out_q,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_out'), 0)::text AS out_all_q,
               coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.txn_type='reversal'), 0)::text AS adj_q,
-              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::numeric(20,2)::text AS in_v,
-              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out'), 0)::numeric(20,2)::text AS out_v
+              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND ${INF}), 0)::numeric(20,2)::text AS in_v,
+              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out' AND ${OUTF}), 0)::numeric(20,2)::text AS out_v
          FROM stock_transactions t JOIN items i ON i.id = t.item_id
         WHERE t.occurred_at >= ($1::date)::timestamp AT TIME ZONE $3
           AND t.occurred_at <  ($2::date)::timestamp AT TIME ZONE $3
           AND ($4::uuid IS NULL OR t.item_id = $4::uuid)
           AND ($5::int IS NULL OR i.category_id = $5::int)
         GROUP BY 1, 2`,
-      args,
+      outArgs,
     );
     const key = (id: string, d: string) => `${id}|${d}`;
     const mv = new Map(moves.map((m) => [key(m.item_id, m.day), m]));
@@ -314,7 +341,7 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
         const i = m ? toN(m.in_q) : 0n;
         const o = m ? toN(m.out_q) : 0n;
         const a = m ? toN(m.adj_q) : 0n;
-        const close = open + i - o + a;
+        const close = open + (m ? toN(m.in_all_q) : 0n) - (m ? toN(m.out_all_q) : 0n) + a;
         running.set(b.item_id, close);
         rows.push({
           item_id: b.item_id, name: b.name, sku: b.sku, unit: b.unit, opening: toS(open), in: toS(i), in_value: m?.in_v ?? "0",
@@ -335,8 +362,9 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
         AND ($4::uuid IS NULL OR t.item_id = $4::uuid)
         AND ($5::int IS NULL OR i.category_id = $5::int)
         AND NOT EXISTS (SELECT 1 FROM stock_transactions rv WHERE rv.reverses_id = t.id)
+        AND ${OUTF}
       GROUP BY coalesce(w.name, 'Not recorded') ORDER BY sum(t.total_value) DESC`,
-    args,
+    outArgs,
   );
 
   const byCategory = await query<CategoryTotal>(
@@ -345,15 +373,15 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
             sum(opening_value)::numeric(20,2)::text AS opening_value, sum(in_value)::numeric(20,2)::text AS in_value,
             sum(out_value)::numeric(20,2)::text AS out_value, sum(closing_value)::numeric(20,2)::text AS closing_value
        FROM final GROUP BY 1 ORDER BY sum(closing_value) DESC, 1`,
-    args,
+    outArgs,
   );
 
   const openDay = (await queryOne<{ d: string | null }>("SELECT opening_stock_date::text AS d FROM settings LIMIT 1"))?.d ?? null;
   const isOpeningDayStock = (t: { txn_type: string; is_opening: boolean; occurred_at: string }) =>
     t.txn_type === "stock_in" && t.is_opening && !!openDay &&
     new Date(t.occurred_at).toLocaleDateString("en-CA", { timeZone: tz }) === openDay;
-  const stockIn = txns.filter((t) => t.txn_type === "stock_in" && !isOpeningDayStock(t));
-  const stockOut = txns.filter((t) => t.txn_type === "stock_out");
+  const stockIn = txns.filter((t) => t.txn_type === "stock_in" && !isOpeningDayStock(t) && sameCo(t));
+  const stockOut = txns.filter((t) => t.txn_type === "stock_out" && outMatch(t));
   const corrections = txns.filter((t) => t.txn_type === "reversal" || t.txn_type === "revaluation");
 
   let scopeLabel: string | null = null;
@@ -364,6 +392,8 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     const c = await queryOne<{ name: string }>("SELECT name FROM categories WHERE id = $1", [params.categoryId]);
     scopeLabel = `Category: ${c?.name ?? "(not found)"}`;
   }
+  const outBits = [params.company ? `Company: ${params.company}` : null, params.reason ? `Reason: ${reasonLabel(params.reason)}` : null].filter(Boolean);
+  if (outBits.length) scopeLabel = [scopeLabel, outBits.join(", ")].filter(Boolean).join(" · ");
 
   const periodType = periodTypeOf(params.from, params.to, params.periodType);
   const periodLabel =
@@ -443,7 +473,7 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     topOut: rank("out"),
     days,
     byWorker,
-    movements: txns.filter((t) => t.txn_type !== "reversal" && t.txn_type !== "revaluation" && (params.kind !== "stock_in" || (t.txn_type === "stock_in" && !isOpeningDayStock(t))) && (params.kind !== "stock_out" || t.txn_type === "stock_out")),
+    movements: txns.filter((t) => t.txn_type !== "reversal" && t.txn_type !== "revaluation" && (params.kind !== "stock_in" || (t.txn_type === "stock_in" && !isOpeningDayStock(t))) && (params.kind !== "stock_out" || t.txn_type === "stock_out") && outMatch(t)),
     byCategory,
     stockStatus: {
       items: balances.filter((b) => !b.archived).length,
@@ -463,7 +493,9 @@ export function reportFileName(p: ReportParams, ext: string) {
   const pt = periodTypeOf(p.from, p.to, p.periodType);
   const kind = (pt === "week" ? "weekly-" : pt === "month" ? "monthly-" : "") + (p.kind === "full" ? "report" : p.kind === "movement" ? "movement-report" : p.kind.replace("_", "-"));
   const period = p.from === p.to ? p.from : `${p.from}_to_${p.to}`;
-  return `palm-store-${kind}-${period}.${ext}`;
+  const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const extra = [p.company, p.reason].filter(Boolean).map((v) => `-${slug(v!)}`).join("");
+  return `palm-store-${kind}${extra}-${period}.${ext}`;
 }
 
 /** Which sections a report kind contains. */

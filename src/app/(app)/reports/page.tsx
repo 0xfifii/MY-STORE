@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Download } from "@/components/hand-icons";
 import { MovementPicker } from "@/components/movement-picker";
 import { Panel, PageHeader, StatusBadge } from "@/components/ui/primitives";
-import { ReportControls } from "@/components/report-controls";
+import { DailyReports, ReportControls } from "@/components/report-controls";
 import { PieChart } from "@/components/pie-chart";
 import { requirePageUser } from "@/lib/auth";
 import { listCategories } from "@/lib/catalog";
@@ -36,6 +36,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <Link href="/transfers#report" className="text-sm font-semibold text-burgundy hover:underline">Transfer report</Link>
           <Link href="/reports/history" className="text-sm font-semibold text-burgundy hover:underline">Report History</Link>
         </div>} />
+      <DailyReports />
       <div className="mb-4 grid gap-4 lg:grid-cols-2">
         <QuickReports kind="movement" />
         <QuickReports kind="full" />
@@ -43,7 +44,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <ReportControls
         categories={categories.map((c) => ({ id: c.id, name: c.name }))}
         items={items}
-        resolved={{ from: params.from, to: params.to, kind: params.kind, item: params.itemId ?? null, category: params.categoryId ? String(params.categoryId) : null }}
+        resolved={{ from: params.from, to: params.to, kind: params.kind, item: params.itemId ?? null, category: params.categoryId ? String(params.categoryId) : null, company: params.company ?? null, reason: params.reason ?? null }}
       />
 
       <div className="mt-6 glass rounded-[var(--radius-card)]">

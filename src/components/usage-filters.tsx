@@ -40,8 +40,8 @@ export function UsageFilters({ tab, workers, items, categories, users }: { tab: 
       <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
         {range === "custom" && (
           <>
-            <input type="date" aria-label="From" value={sp.get("from") ?? ""} onChange={(e) => set({ from: e.target.value })} className="h-11 rounded-2xl bg-paper px-4 text-sm ring-1 ring-burgundy/15" />
-            <input type="date" aria-label="To" value={sp.get("to") ?? ""} onChange={(e) => set({ to: e.target.value })} className="h-11 rounded-2xl bg-paper px-4 text-sm ring-1 ring-burgundy/15" />
+            <input type="date" min="2026-01-01" aria-label="From" value={sp.get("from") ?? ""} onChange={(e) => set({ from: e.target.value })} className="h-11 rounded-2xl bg-paper px-4 text-sm ring-1 ring-burgundy/15" />
+            <input type="date" min="2026-01-01" aria-label="To" value={sp.get("to") ?? ""} onChange={(e) => set({ to: e.target.value })} className="h-11 rounded-2xl bg-paper px-4 text-sm ring-1 ring-burgundy/15" />
           </>
         )}
         {tab === "usage" ? (

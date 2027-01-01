@@ -69,7 +69,7 @@ export function TransferReport({ refreshKey = 0 }: { refreshKey?: number }) {
       </div>
       {preset === "custom" && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <label className="flex items-center gap-2">From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-xl bg-paper px-3 ring-1 ring-black/10" /></label>
+          <label className="flex items-center gap-2">From <input type="date" min="2026-01-01" value={from} onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-xl bg-paper px-3 ring-1 ring-black/10" /></label>
           <label className="flex items-center gap-2">to <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="h-10 rounded-xl bg-paper px-3 ring-1 ring-black/10" /></label>
         </div>
       )}

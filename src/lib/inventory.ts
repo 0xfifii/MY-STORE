@@ -516,6 +516,7 @@ export async function recordStockIn(input: z.infer<typeof stockInSchema>, userId
       if (!s.rowCount) throw new AppError("INVALID_SUPPLIER", "Supplier not found.");
     }
     const opening = await isOpeningDay(client, input.occurred_at);
+    await setCompany(client, input.company);
     await setExpiry(client, input.expiries, null);
     const { rows } = await client.query(
       "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
@@ -541,6 +542,7 @@ export async function recordStockInBatch(input: z.infer<typeof stockInBatchSchem
       (await client.query<{ id: string; name: string }>("SELECT id::text, name FROM items WHERE id = ANY($1::uuid[])", [ids])).rows.map((r) => [r.id, r.name]),
     );
     const opening = await isOpeningDay(client, input.occurred_at);
+    await setCompany(client, input.company);
     const out: { id: string; txn_no: string; item_id: string }[] = [];
     for (const [i, l] of input.lines.entries()) {
       const name = names.get(l.item_id);

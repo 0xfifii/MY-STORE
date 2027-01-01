@@ -105,9 +105,9 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           title="Movement for the period"
           actions={
             <form className="flex flex-wrap items-center gap-2 text-sm" action={`/items/${id}`}>
-              <input type="date" name="from" defaultValue={period.from} aria-label="From" className="h-9 rounded-md border border-line px-2" />
+              <input type="date" min="2026-01-01" name="from" defaultValue={period.from} aria-label="From" className="h-9 rounded-md border border-line px-2" />
               <span className="text-muted">to</span>
-              <input type="date" name="to" defaultValue={period.to} max={today} aria-label="To" className="h-9 rounded-md border border-line px-2" />
+              <input type="date" min="2026-01-01" name="to" defaultValue={period.to} max={today} aria-label="To" className="h-9 rounded-md border border-line px-2" />
               <button className="h-9 rounded-2xl bg-burgundy px-3 font-semibold text-white">Show</button>
             </form>
           }

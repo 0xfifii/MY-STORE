@@ -525,7 +525,8 @@ describe("13. Report history and automatic daily reports (acceptance 17)", () =>
     expect(s.status, JSON.stringify(s.data)).toBe(200);
     const first = await call();
     expect(first.status).toBe("ran");
-    expect(first.generated).toHaveLength(15); // daily + weekly + monthly full, plus daily + monthly movement, 3 formats each
+    expect(first.generated).toHaveLength(18); // daily + weekly + monthly full, daily + monthly movement, daily stock out; 3 formats each
+    expect(first.generated.some((f: string) => f.startsWith("palm-store-stock-out-"))).toBe(true);
     expect(first.generated.some((f: string) => f.startsWith("palm-store-movement-report-"))).toBe(true);
     expect(first.generated.some((f: string) => f.startsWith("palm-store-monthly-movement-report-"))).toBe(true);
     expect(first.generated.some((f: string) => f.startsWith("palm-store-weekly-report-"))).toBe(true);
@@ -533,7 +534,7 @@ describe("13. Report history and automatic daily reports (acceptance 17)", () =>
     const second = await call();
     expect(second.generated).toHaveLength(0); // once per day per format
     const { rows } = await db.query("SELECT format, status, delivery_status, period_type FROM generated_reports WHERE trigger='scheduled'");
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(18);
     expect(new Set(rows.map((r) => r.period_type))).toEqual(new Set(["day", "week", "month"]));
     for (const r of rows) {
       expect(r.status).toBe("success");
@@ -1859,6 +1860,28 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     expect(row.company).toBe("Palm Bite");
     const csv = (await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_out`)).data as Buffer;
     expect(csv.toString()).toContain("Palm Bite");
+    // Daily stock out for one company only; the stock balance stays the whole store's.
+    const ps = await stockOut(S, milk, "1", "pcs", { company: "Palmspring" });
+    expect(ps.status).toBe(201);
+    const pb = (await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_out&company=Palm%20Bite`));
+    const pbText = (pb.data as Buffer).toString();
+    expect(pbText).toContain(ok1.data.txn.txn_no);
+    expect(pbText).not.toContain(ps.data.txn.txn_no);
+    expect(String(pb.headers.get("content-disposition") ?? "")).toContain("stock-out-palm-bite");
+    const item = (await S.get(`/api/items/${milk}`)).data.item;
+    expect(pbText).toContain(`Total stock value (closing),${Number(item.stock_value).toFixed(2)}`);
+    // Stock in is tracked per company too.
+    const inPs = await stockIn(S, milk, "3", "pcs", "100", { company: "Palmspring" });
+    expect(inPs.status, JSON.stringify(inPs.data)).toBe(201);
+    const inPb = await stockIn(S, milk, "2", "pcs", "100", { company: "Palm Bite" });
+    const inCsv = ((await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_in&company=Palmspring`)).data as Buffer).toString();
+    expect(inCsv).toContain(inPs.data.txn.txn_no);
+    expect(inCsv).not.toContain(inPb.data.txn.txn_no);
+    expect(inCsv).toContain("Cost of stock in,300.00");
+    // Reports start in 2026.
+    const old = ((await S.get(`/api/reports/export?format=csv&from=2025-03-01&to=2025-03-31`)).data as Buffer).toString();
+    expect(old).toContain("2026");
+    expect(old).not.toContain("2025-03");
   });
 
   it("the 2027 reset clears stock held before the opening day and keeps what came in on it", async () => {

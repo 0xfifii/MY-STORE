@@ -80,7 +80,7 @@ export function StockMoveForm({
   const [pickExpiry, setPickExpiry] = useState("");
   const [company, setCompany] = useState("");
   const companies = app.companies ?? [];
-  const needCompany = mode === "out" && companies.length > 0;
+  const needCompany = companies.length > 0;
 
   const [step, setStep] = useState<"edit" | "confirm" | "done">("edit");
   const [requestId, setRequestId] = useState(newRequestId);
@@ -192,6 +192,7 @@ export function StockMoveForm({
               occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
               reference, notes, request_id: requestId,
               expiries: expiryRows.map((e) => ({ date: e.date, quantity: e.quantity })),
+              company: company && company !== WHOLE_STORE ? company : null,
             }
           : {
               item_id: item.id, quantity: qty, unit_id: unit.unit_id, reason, recipient, reference, notes, request_id: requestId,
@@ -236,7 +237,7 @@ export function StockMoveForm({
 
   // ---------------------------------------------------------------- no item yet
   if (!itemId && needCompany && !company) {
-    return <CompanyPicker companies={companies} value={company} onChange={setCompany} />;
+    return <CompanyPicker companies={companies} value={company} onChange={setCompany} allowWholeStore={mode === "in"} />;
   }
   if (!itemId) {
     return (
@@ -341,8 +342,8 @@ export function StockMoveForm({
               {mode === "out" && workerId ? ` taken by ${workers.find((w) => String(w.id) === workerId)?.name ?? ""}` : ""}
               {mode === "out" && recipient ? ` to ${recipient}` : ""}?
             </p>
-            {mode === "out" && company && (
-              <p className="mt-2 text-sm">For <strong data-testid="confirm-company">{company}</strong></p>
+            {company && (
+              <p className="mt-2 text-sm">For <strong data-testid="confirm-company">{company === WHOLE_STORE ? "the whole store" : company}</strong></p>
             )}
             {mode === "out" && batches.length > 0 && (
               <p className="mt-1 text-sm">Expiry date: <strong>{pickedBatch ? fmtDay(pickedBatch.expiry_date) : "soonest first"}</strong></p>
@@ -523,16 +524,20 @@ export function StockMoveForm({
 }
 
 /** Step one of a stock out in a shared account: which company is this stock for? */
-export function CompanyPicker({ companies, value, onChange }: { companies: string[]; value: string; onChange: (c: string) => void }) {
+/** Value used when stock in is for the whole store rather than one company. */
+export const WHOLE_STORE = "__store";
+
+export function CompanyPicker({ companies, value, onChange, allowWholeStore }: { companies: string[]; value: string; onChange: (c: string) => void; allowWholeStore?: boolean }) {
+  const options = allowWholeStore ? [...companies, WHOLE_STORE] : companies;
   return (
     <div data-testid="company-picker">
       <p className="mb-3 text-sm text-muted">First, which company is this stock for?</p>
-      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Company">
-        {companies.map((c) => (
+      <div className={clsx("grid gap-3", options.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2")} role="radiogroup" aria-label="Company">
+        {options.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={value === c} onClick={() => onChange(c)}
             className={clsx("h-20 rounded-3xl border-2 font-display text-xl font-bold transition",
               value === c ? "border-burgundy bg-burgundy text-paper" : "border-burgundy/20 bg-paper text-ink hover:border-burgundy hover:text-burgundy")}>
-            {c}
+            {c === WHOLE_STORE ? "Whole store" : c}
           </button>
         ))}
       </div>
@@ -544,7 +549,7 @@ export function CompanyBadge({ company, onChange }: { company: string; onChange:
   if (!company) return null;
   return (
     <p className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-burgundy/10 px-3 py-2 text-sm" data-testid="company-badge">
-      <span>For <strong>{company}</strong></span>
+      <span>For <strong>{company === WHOLE_STORE ? "the whole store" : company}</strong></span>
       <button type="button" onClick={onChange} className="font-semibold text-burgundy hover:underline">Change company</button>
     </p>
   );

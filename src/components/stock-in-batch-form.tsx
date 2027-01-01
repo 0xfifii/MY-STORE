@@ -10,7 +10,7 @@ import { ItemPicker, type PickerItem } from "./item-picker";
 import { Button, Field, Input, Select, Spinner, StatusBadge, buttonClass } from "./ui/primitives";
 import { useToast } from "./ui/toast";
 import { useApp } from "./app-context";
-import { ExpiryEditor, WhenPicker, fmtDay, nowLocalInput } from "./stock-move-form";
+import { CompanyBadge, CompanyPicker, WHOLE_STORE, ExpiryEditor, WhenPicker, fmtDay, nowLocalInput } from "./stock-move-form";
 import { SuccessCheck } from "./motion";
 import { api, newRequestId } from "@/lib/client";
 import { isValidQty, mulFactor } from "@/lib/decimal";
@@ -49,6 +49,8 @@ export function StockInBatchForm() {
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [reference, setReference] = useState("");
+  const [company, setCompany] = useState("");
+  const companies = app.companies ?? [];
   const [occurredAt, setOccurredAt] = useState("");
   const [dateTouched, setDateTouched] = useState(false);
   useEffect(() => setOccurredAt(nowLocalInput()), []);
@@ -103,6 +105,7 @@ export function StockInBatchForm() {
     return null;
   };
   const problems: string[] = [];
+  if (companies.length && !company) problems.push("Choose the company this stock is for.");
   if (!filled.length) problems.push("Add at least one item.");
   filled.forEach((l, i) => { const p = lineProblem(l); if (p) problems.push(`Line ${i + 1}, ${l.item!.name}: ${p}`); });
   filled.forEach((l, i) => {
@@ -130,7 +133,7 @@ export function StockInBatchForm() {
       const res = await api<{ txns: { txn_no: string; item_id: string }[]; items: Saved[] }>("/api/stock/in/batch", {
         method: "POST",
         json: {
-          supplier_id: supplierId || null, supplier_name: supplierId ? null : supplierName, reference,
+          supplier_id: supplierId || null, supplier_name: supplierId ? null : supplierName, reference, company: company && company !== WHOLE_STORE ? company : null,
           occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
           lines: filled.map((l) => ({ item_id: l.item!.id, quantity: clean(l.qty), unit_id: l.unitId, unit_cost: clean(l.cost) || "0", notes: l.notes, request_id: l.requestId,
             expiries: l.expiries.filter((e) => e.date || e.quantity).map((e) => ({ date: e.date, quantity: clean(e.quantity) })) })),
@@ -195,6 +198,7 @@ export function StockInBatchForm() {
       <div>
         <div className="rounded-3xl bg-rose p-5 ring-1 ring-burgundy/15">
           <p className="font-semibold">Receive {filled.length} item{filled.length === 1 ? "" : "s"}{supplierLabel ? ` from ${supplierLabel}` : ""}?</p>
+          {company && <p className="mt-1 text-sm">For <strong>{company === WHOLE_STORE ? "the whole store" : company}</strong></p>}
           {openingDay && (
             <p className="mt-2 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold ring-1 ring-burgundy/25" data-testid="opening-note">
               Recorded as Opening stock for {fmtDay(app.openingStockDate!)}, not as a purchase.
@@ -234,8 +238,10 @@ export function StockInBatchForm() {
   }
 
   // ------------------------------------------------------------ edit
+  if (companies.length && !company) return <CompanyPicker companies={companies} value={company} onChange={setCompany} allowWholeStore />;
   return (
     <div>
+      <CompanyBadge company={company} onChange={() => setCompany("")} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Supplier" htmlFor="supplier" hint="Applies to every item below.">
           <Select id="supplier" value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="h-12 font-semibold">

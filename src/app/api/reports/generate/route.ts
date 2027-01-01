@@ -16,6 +16,8 @@ const schema = z.object({
   kind: z.string().optional(),
   item: z.string().optional().nullable(),
   category: z.union([z.string(), z.number()]).optional().nullable(),
+  company: z.string().max(80).optional().nullable(),
+  reason: z.string().max(40).optional().nullable(),
   period_type: z.enum(["week", "month"]).optional().nullable(),
   formats: z.array(z.enum(["pdf", "xlsx", "csv"])).min(1, "Choose at least one format"),
 });
