@@ -1,3 +1,4 @@
+import { EMAIL_ON } from "@/lib/email-switch";
 import { PageHeader } from "@/components/ui/primitives";
 import { SettingsForm } from "@/components/settings-form";
 import { requirePageUser } from "@/lib/auth";
@@ -14,7 +15,7 @@ export default async function SettingsPage() {
   if (!zones.includes(s.timezone)) zones.unshift(s.timezone);
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Store Settings" description="Store name, currency, time zone, automatic reports and the email account the app sends from." />
+      <PageHeader title="Store Settings" description={EMAIL_ON ? "Store name, currency, time zone, automatic reports and the email account the app sends from." : "Store name, currency, time zone and automatic reports."} />
       <SettingsForm
         initial={{
           store_name: s.store_name, currency_code: s.currency_code, currency_symbol: s.currency_symbol, timezone: s.timezone,
@@ -24,11 +25,12 @@ export default async function SettingsPage() {
         }}
         timezones={zones}
         smtpReady={cfg !== null}
+        emailOn={EMAIL_ON}
         cronReady={process.env.DISABLE_INTERNAL_SCHEDULER !== "true" || Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 16)}
       />
-      <div className="mt-6 scroll-mt-24" id="email">
+      {EMAIL_ON && <div className="mt-6 scroll-mt-24" id="email">
         <MailAccountForm initial={account} active={cfg ? { source: cfg.source, from: cfg.from } : null} ownerEmail={user.email} />
-      </div>
+      </div>}
     </div>
   );
 }

@@ -71,6 +71,9 @@ beforeAll(async () => {
   await db.connect();
   const { rows } = await db.query("SELECT id, symbol FROM units");
   for (const r of rows) units[r.symbol] = r.id;
+  // Ordinary days: the opening stock day is tested on its own below.
+  await db.query("ALTER TABLE settings ALTER COLUMN opening_stock_date SET DEFAULT NULL");
+  await db.query("UPDATE settings SET opening_stock_date = NULL");
 });
 afterAll(async () => db?.end());
 
@@ -425,7 +428,7 @@ describe("11. Reports reconcile with the ledger (acceptance 10, 11)", () => {
     expect(wText).toContain("Weekly Inventory Report");
     const m = await owner.get(`/api/reports/export?format=csv&preset=month&month=${today.slice(0, 7)}`);
     const mText = (m.data as Buffer).toString();
-    expect(m.headers.get("content-disposition")).toContain(`palm-store-monthly-report-${today.slice(0, 8)}01_to_`);
+    expect(m.headers.get("content-disposition")).toMatch(new RegExp(`palm-store-monthly-report-${today.slice(0, 8)}01(_to_|\\.)`));
     expect(mText).toContain("Monthly Inventory Report");
     // The month's closing equals today's closing (same end state)
     const get = (csv: string, label: string) => csv.split("\r\n").find((l) => l.startsWith(label))!.split(",")[1];
@@ -1763,7 +1766,7 @@ describe("99j. Transfer report", () => {
     // Downloads
     const pdf = await owner.get("/api/transfers/report?preset=month&format=pdf");
     expect((pdf.data as Buffer).subarray(0, 4).toString()).toBe("%PDF");
-    expect(pdf.headers.get("content-disposition")).toMatch(/palm-store-transfers-\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}\.pdf/);
+    expect(pdf.headers.get("content-disposition")).toMatch(/palm-store-transfers-\d{4}-\d{2}-\d{2}(_to_\d{4}-\d{2}-\d{2})?\.pdf/);
     const dir = mkdtempSync(join(tmpdir(), "trf-"));
     writeFileSync(join(dir, "t.pdf"), pdf.data);
     const text = execFileSync("pdftotext", ["-layout", join(dir, "t.pdf"), "-"]).toString();
@@ -1778,5 +1781,98 @@ describe("99j. Transfer report", () => {
     const other = new Session();
     await other.post("/api/auth/signup", { company_name: "Report Outsider", name: "O", email: "o@outsider.test", password: "outsider-pass-1" });
     expect((await other.get("/api/transfers/report?preset=month")).data.report.lines).toEqual([]);
+  });
+});
+
+describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () => {
+  const S = new Session();
+  let sid = 0, milk = "", user = "";
+  const setting = (sql: string, v: unknown[] = []) => db.query(sql.replace("$S", String(sid)), v);
+  beforeAll(async () => {
+    const r = await S.post("/api/auth/signup", { company_name: "Expiry Test Shop", name: "E", email: "e@expiry.test", password: "expiry-pass-1" });
+    expect(r.status, JSON.stringify(r.data)).toBeLessThan(300);
+    const u = (await db.query("SELECT id, store_id FROM users WHERE email = 'e@expiry.test'")).rows[0];
+    sid = u.store_id; user = u.id;
+    const it = await S.post("/api/items", { name: "Peak Milk", unit_id: units["pcs"], min_stock_level: "0", request_id: randomUUID() });
+    expect(it.status, JSON.stringify(it.data)).toBe(201);
+    milk = it.data.id;
+  });
+
+  it("records stock in on the opening stock day as Opening stock, and other days as a purchase", async () => {
+    const today = (await db.query("SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS d")).rows[0].d;
+    await setting("UPDATE settings SET opening_stock_date = $1 WHERE store_id = $S", [today]);
+    const a = await stockIn(S, milk, "10", "pcs", "100");
+    expect(a.status, JSON.stringify(a.data)).toBe(201);
+    await setting("UPDATE settings SET opening_stock_date = NULL WHERE store_id = $S");
+    const b = await stockIn(S, milk, "2", "pcs", "100");
+    const rows = (await db.query("SELECT id::text, is_opening FROM stock_transactions WHERE id = ANY($1::bigint[]) ORDER BY id", [[a.data.txn.id, b.data.txn.id]])).rows;
+    expect(rows.map((x) => x.is_opening)).toEqual([true, false]);
+  });
+
+  it("splits a delivery over expiry dates, takes the picked date (or the soonest) first, and undoes it on reversal", async () => {
+    const r = await stockIn(S, milk, "8", "pcs", "100", { expiries: [{ date: "2027-03-01", quantity: "5" }, { date: "2027-02-01", quantity: "3" }] });
+    expect(r.status, JSON.stringify(r.data)).toBe(201);
+    const too = await stockIn(S, milk, "2", "pcs", "100", { expiries: [{ date: "2027-04-01", quantity: "3" }] });
+    expect(too.status).toBe(400);
+    expect(too.data.code).toBe("EXPIRY_TOO_MUCH");
+    let batches = (await S.get(`/api/items/${milk}`)).data.batches;
+    expect(batches.map((b: { expiry_date: string; quantity: string }) => [b.expiry_date, b.quantity])).toEqual([["2027-02-01", "3"], ["2027-03-01", "5"]]);
+    // Picked date first.
+    const o1 = await stockOut(S, milk, "2", "pcs", { expiry_date: "2027-03-01" });
+    expect(o1.status, JSON.stringify(o1.data)).toBe(201);
+    // No pick: soonest first, running over into the next date.
+    const o2 = await stockOut(S, milk, "4", "pcs");
+    expect(o2.status).toBe(201);
+    batches = (await S.get(`/api/items/${milk}`)).data.batches;
+    expect(batches.map((b: { expiry_date: string; quantity: string }) => [b.expiry_date, b.quantity])).toEqual([["2027-03-01", "2"]]);
+    // Reversing the stock out puts it back on the same dates.
+    const rv = await S.post(`/api/transactions/${o2.data.txn.id}/reverse`, { reason: "typo", request_id: randomUUID() });
+    expect(rv.status, JSON.stringify(rv.data)).toBe(201);
+    batches = (await S.get(`/api/items/${milk}`)).data.batches;
+    expect(batches.map((b: { expiry_date: string; quantity: string }) => [b.expiry_date, b.quantity])).toEqual([["2027-02-01", "3"], ["2027-03-01", "3"]]);
+    // Expiry report
+    const rep = (await S.get("/api/expiry/report?scope=all")).data.report;
+    expect(rep.rows.length).toBe(2);
+    expect(rep.rows[0]).toMatchObject({ item_name: "Peak Milk", expiry_date: "2027-02-01", quantity: "3" });
+    const pdf = await S.get("/api/expiry/report?scope=all&format=pdf");
+    expect((pdf.data as Buffer).subarray(0, 4).toString()).toBe("%PDF");
+    const x = await S.get("/api/expiry/report?scope=all&format=xlsx");
+    expect((x.data as Buffer).subarray(0, 2).toString()).toBe("PK");
+    // Another business never sees these dates.
+    expect((await owner.get("/api/expiry/report?scope=all")).data.report.rows.some((r: { item_name: string }) => r.item_name === "Peak Milk" && r.expiry_date === "2027-02-01")).toBe(false);
+  });
+
+  it("records which company a stock out is for", async () => {
+    await setting("UPDATE settings SET companies = ARRAY['Palmspring','Palm Bite'] WHERE store_id = $S");
+    const bad = await stockOut(S, milk, "1", "pcs", { company: "Somewhere Else" });
+    expect(bad.status).toBe(400);
+    const ok1 = await stockOut(S, milk, "1", "pcs", { company: "palm bite" });
+    expect(ok1.status, JSON.stringify(ok1.data)).toBe(201);
+    const row = (await db.query("SELECT company FROM stock_transactions WHERE id = $1", [ok1.data.txn.id])).rows[0];
+    expect(row.company).toBe("Palm Bite");
+    const csv = (await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_out`)).data as Buffer;
+    expect(csv.toString()).toContain("Palm Bite");
+  });
+
+  it("the 2027 reset clears stock held before the opening day and keeps what came in on it", async () => {
+    const it = await S.post("/api/items", { name: "Old Sugar", unit_id: units["pcs"], min_stock_level: "0", request_id: randomUUID() });
+    const sugarOld = it.data.id;
+    const two = new Date(Date.now() - 2 * 86400000).toISOString();
+    expect((await stockIn(S, sugarOld, "7", "pcs", "50", { occurred_at: two })).status).toBe(201);
+    expect((await stockIn(S, sugarOld, "4", "pcs", "50")).status).toBe(201);   // today
+    const today = (await db.query("SELECT (now() AT TIME ZONE 'Africa/Lagos')::date::text AS d")).rows[0].d;
+    await setting("UPDATE settings SET opening_stock_date = $1 WHERE store_id = $S", [today]);
+    // Run the reset migration's SQL for this business only.
+    const sql = readFileSync(join(process.cwd(), "db/migrations/026_reset_stock_to_zero.sql"), "utf8")
+      .replace("FOR s IN SELECT id FROM stores LOOP", `FOR s IN SELECT id FROM stores WHERE id = ${sid} LOOP`)
+      .replace(/INSERT INTO schema_migrations[^\n]*/, "");
+    await db.query("BEGIN");
+    await db.query(sql);
+    await db.query("COMMIT");
+    const after = (await S.get(`/api/items/${sugarOld}`)).data.item;
+    expect(Number(after.quantity)).toBe(4);
+    const reset = (await db.query("SELECT quantity::float AS q, reason, notes FROM stock_transactions WHERE item_id = $1 AND reference = 'RESET-2027'", [sugarOld])).rows;
+    expect(reset).toEqual([{ q: 7, reason: "other", notes: "Reset to zero before opening stock" }]);
+    void user;
   });
 });

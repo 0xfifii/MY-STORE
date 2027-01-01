@@ -31,6 +31,10 @@ export const History = (p: P) => (
 export const AlertTriangle = (p: P) => (
   <I {...p}><path d="M10.4 4.6c.8-1.3 2.4-1.3 3.2 0l6.8 11.8c.7 1.3-.1 2.8-1.6 2.8H5.2c-1.5 0-2.3-1.6-1.6-2.8z" /><path d="M12 9.4v4" /><path d="M12 16.5h.01" /></I>
 );
+/** Calendar with a small clock: expiry dates. */
+export const CalendarClock = (p: P) => (
+  <I {...p}><path d="M19.6 11.2V6.6c0-.7-.5-1.2-1.2-1.2H5.6c-.7 0-1.2.5-1.2 1.2v12.1c0 .7.5 1.2 1.2 1.2h5.2" /><path d="M4.5 9.6h15M8.6 3.6v3.3M15.4 3.6v3.3" /><circle cx="17" cy="17" r="3.9" /><path d="M17 15.2V17l1.2 1" /></I>
+);
 export const FileBarChart = (p: P) => (
   <I {...p}><path d="M6.2 3.6h7.7l4.3 4.5v11.1c0 .7-.5 1.2-1.2 1.2H6.3c-.7 0-1.2-.5-1.2-1.2V4.8c0-.7.4-1.2 1.1-1.2z" /><path d="M13.7 3.8v4.5h4.4" /><path d="M8.8 17v-3.2M12 17v-5.4M15.2 17v-2" /></I>
 );

@@ -9,13 +9,14 @@ import { startTransition, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   LayoutDashboard, Boxes, FileBarChart, History, AlertTriangle, Tags, Truck, Users, Settings, Ruler, LogOut, Menu, ArchiveRestore,
-  HardHat, ChartPie, ClipboardCheck, Mail, Bell, ShieldCheck, X, Send, RefreshCcw,
+  HardHat, ChartPie, ClipboardCheck, Mail, Bell, ShieldCheck, X, Send, RefreshCcw, CalendarClock,
 } from "@/components/hand-icons";
 import { ActivityProvider, BellButton, UnreadBadge } from "./activity-bell";
 import { BusinessBanner } from "./business-banner";
 import { useApp } from "./app-context";
 import { PalmMark, VelvetWordmark } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
+import { EMAIL_ON } from "@/lib/email-switch";
 import { switchAccountAction } from "@/app/actions/switch-account";
 import { StockDialogProvider } from "./stock-dialog";
 import { api } from "@/lib/client";
@@ -31,13 +32,14 @@ const MAIN: NavItem[] = [
   { href: "/transfers", label: "Transfer", icon: Send, perm: "stock.out", hint: "Send items to another account", keywords: ["move", "branch", "account"] },
   { href: "/transactions", label: "Transactions", icon: History, perm: "page.transactions", hint: "Every stock in and out", keywords: ["history", "ledger"] },
   { href: "/low-stock", label: "Low Stock", icon: AlertTriangle, perm: "page.low_stock", hint: "What needs restocking", keywords: ["out of stock", "reorder"] },
+  { href: "/expiry", label: "Expiry", icon: CalendarClock, perm: "page.low_stock", hint: "Expired and expiring stock", keywords: ["expiry", "expired", "best before", "date"] },
   { href: "/stock-count", label: "Stock Count", icon: ClipboardCheck, perm: "stock.count", hint: "Count shelves and fix differences" },
 ];
 const REPORTS: NavItem[] = [
   { href: "/reports", label: "Reports", icon: FileBarChart, perm: "page.reports", hint: "Daily, monthly and movement reports", keywords: ["pdf", "movement"] },
   { href: "/reports/history", label: "Report History", icon: ArchiveRestore, perm: "page.report_history", hint: "Saved and automatic reports" },
   { href: "/audit", label: "Audit & Analytics", icon: ChartPie, perm: "audit.view", hint: "Spending, usage and trends", keywords: ["analysis"] },
-  { href: "/mail", label: "Send Email", icon: Mail, perm: "mail.send", hint: "Email reports and messages", keywords: ["mail"] },
+  ...(EMAIL_ON ? [{ href: "/mail", label: "Send Email", icon: Mail, perm: "mail.send" as Action, hint: "Email reports and messages", keywords: ["mail"] }] : []),
   { href: "/activity", label: "Activity", icon: Bell, hint: "What everyone has been doing", keywords: ["notifications"] },
 ];
 const SETUP: NavItem[] = [
@@ -46,7 +48,7 @@ const SETUP: NavItem[] = [
   { href: "/workers", label: "Workers", icon: HardHat, perm: "page.setup", hint: "Who takes stock out", keywords: ["staff"] },
   { href: "/units", label: "Units", icon: Ruler, perm: "page.setup", hint: "Measuring units and conversions" },
   { href: "/users", label: "Users", icon: Users, perm: "users.manage", hint: "Logins and permissions", keywords: ["accounts", "staff"] },
-  { href: "/settings", label: "Store Settings", icon: Settings, perm: "settings.write", hint: "Name, email and automatic reports" },
+  { href: "/settings", label: "Store Settings", icon: Settings, perm: "settings.write", hint: "Name, currency and automatic reports" },
   { href: "/isura", label: "Palm Store admin", icon: ShieldCheck, adminOnly: true, hint: "Businesses and subscriptions", keywords: ["isura", "billing"] },
 ];
 

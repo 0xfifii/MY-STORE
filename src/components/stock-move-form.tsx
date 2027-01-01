@@ -1,5 +1,6 @@
 "use client";
 import { ReceiptActions } from "./email-dialog";
+import { EMAIL_ON } from "@/lib/email-switch";
 import { Mascot } from "./mascot";
 import { StockInIcon, StockOutIcon } from "@/components/icons";
 
@@ -22,6 +23,15 @@ type Mode = "in" | "out";
 type FullItem = PickerItem & { avg_cost: string; price: string | null; min_stock_level: string; default_supplier_id: number | null; unit_id: number; archived_at: string | null; allow_fraction: boolean };
 type UnitOpt = { unit_id: number; symbol: string; name: string; factor: string; is_base: boolean; allow_decimal: boolean };
 type Supplier = { id: number; name: string };
+type BatchOpt = { id: string; expiry_date: string; quantity: string; days_left: number };
+type ExpiryLine = { date: string; quantity: string };
+
+export function fmtDay(d: string) {
+  return new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+export function daysLabel(n: number) {
+  return n < 0 ? `expired ${-n}d ago` : n === 0 ? "expires today" : `${n} day${n === 1 ? "" : "s"} left`;
+}
 
 export function nowLocalInput() {
   const d = new Date();
@@ -65,6 +75,12 @@ export function StockMoveForm({
   const [workers, setWorkers] = useState<{ id: number; name: string; department: string | null }[]>([]);
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
+  const [expiries, setExpiries] = useState<ExpiryLine[]>([]);
+  const [batches, setBatches] = useState<BatchOpt[]>([]);
+  const [pickExpiry, setPickExpiry] = useState("");
+  const [company, setCompany] = useState("");
+  const companies = app.companies ?? [];
+  const needCompany = mode === "out" && companies.length > 0;
 
   const [step, setStep] = useState<"edit" | "confirm" | "done">("edit");
   const [requestId, setRequestId] = useState(newRequestId);
@@ -77,9 +93,10 @@ export function StockMoveForm({
     setLoadingItem(true);
     setError(null);
     try {
-      const data = await api<{ item: FullItem; units: UnitOpt[] }>(`/api/items/${id}`);
+      const data = await api<{ item: FullItem; units: UnitOpt[]; batches?: BatchOpt[] }>(`/api/items/${id}`);
       setItem(data.item);
       setUnits(data.units);
+      setBatches(data.batches ?? []);
       setUnitId(data.item.unit_id);
       if (mode === "in") {
         setCost(Number(data.item.price ?? data.item.avg_cost) > 0 ? trimCost(data.item.price ?? data.item.avg_cost) : "");
@@ -141,6 +158,17 @@ export function StockMoveForm({
   if (dateTouched && occurredAt && new Date(occurredAt).getTime() > Date.now() + 5 * 60000) problems.push("The date can't be in the future.");
   if (dateTouched && occurredAt && !canBackdate && occurredAt.slice(0, 10) < nowLocalInput().slice(0, 10)) problems.push("Only an owner can record stock for an earlier day.");
   if (itemFractionBlocked) problems.push(`${item!.name} is counted in whole ${base} only.`);
+  if (needCompany && !company) problems.push("Choose the company this stock is for.");
+  const expiryRows = expiries.filter((e) => e.date || e.quantity);
+  const expiryBad = expiryRows.some((e) => !e.date || !isValidQty(e.quantity));
+  const expirySum = expiryRows.reduce((t, e) => t + (isValidQty(e.quantity) ? Number(e.quantity.replace(/,/g, "")) : 0), 0);
+  const expiryDup = new Set(expiryRows.map((e) => e.date)).size !== expiryRows.length;
+  if (mode === "in" && expiryBad) problems.push("Each expiry date needs a date and a quantity.");
+  if (mode === "in" && expiryDup) problems.push("Each expiry date can only be used once.");
+  if (mode === "in" && qtyValid && expirySum > Number(qty.replace(/,/g, "")) + 1e-9) problems.push(`The expiry quantities add up to more than the ${formatQty(qty)} ${unit?.symbol ?? ""} received.`);
+  const moveDay = (dateTouched && occurredAt ? occurredAt : nowLocalInput()).slice(0, 10);
+  const isOpening = mode === "in" && !!app.openingStockDate && moveDay === app.openingStockDate;
+  const pickedBatch = batches.find((b) => b.expiry_date === pickExpiry) ?? null;
 
   const review = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,10 +191,13 @@ export function StockMoveForm({
               // Untouched date means "now": let the server stamp the exact time.
               occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
               reference, notes, request_id: requestId,
+              expiries: expiryRows.map((e) => ({ date: e.date, quantity: e.quantity })),
             }
           : {
               item_id: item.id, quantity: qty, unit_id: unit.unit_id, reason, recipient, reference, notes, request_id: requestId,
               worker_id: workerId || null,
+              company: company || null,
+              expiry_date: pickExpiry || null,
               occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
             };
       const res = await api<{ txn: { id: string; txn_no: string }; item: FullItem }>(`/api/stock/${mode}`, { method: "POST", json: body });
@@ -192,6 +223,7 @@ export function StockMoveForm({
 
   const resetForNext = (keepItem: boolean) => {
     setQty(""); setReference(""); setNotes(""); setRecipient(""); setTouched(false); setError(null);
+    setExpiries([]); setPickExpiry("");
     setOccurredAt(nowLocalInput());
     setDateTouched(false);
     setRequestId(newRequestId());
@@ -203,9 +235,13 @@ export function StockMoveForm({
   const Icon = mode === "in" ? StockInIcon : StockOutIcon;
 
   // ---------------------------------------------------------------- no item yet
+  if (!itemId && needCompany && !company) {
+    return <CompanyPicker companies={companies} value={company} onChange={setCompany} />;
+  }
   if (!itemId) {
     return (
       <div>
+        {needCompany && <CompanyBadge company={company} onChange={() => setCompany("")} />}
         <p className="mb-3 text-sm text-muted">
           {mode === "in" ? "Find the item you're receiving." : "Find the item you're issuing."}
         </p>
@@ -247,7 +283,7 @@ export function StockMoveForm({
         </div>
         {lastTxn && (
           <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row" data-testid="receipt-actions">
-            <ReceiptActions txnId={lastTxn.id} txnNo={lastTxn.txn_no} canEmail={app.can("mail.send")} />
+            <ReceiptActions txnId={lastTxn.id} txnNo={lastTxn.txn_no} canEmail={EMAIL_ON && app.can("mail.send")} />
           </div>
         )}
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
@@ -305,6 +341,22 @@ export function StockMoveForm({
               {mode === "out" && workerId ? ` taken by ${workers.find((w) => String(w.id) === workerId)?.name ?? ""}` : ""}
               {mode === "out" && recipient ? ` to ${recipient}` : ""}?
             </p>
+            {mode === "out" && company && (
+              <p className="mt-2 text-sm">For <strong data-testid="confirm-company">{company}</strong></p>
+            )}
+            {mode === "out" && batches.length > 0 && (
+              <p className="mt-1 text-sm">Expiry date: <strong>{pickedBatch ? fmtDay(pickedBatch.expiry_date) : "soonest first"}</strong></p>
+            )}
+            {isOpening && (
+              <p className="mt-3 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold text-ink ring-1 ring-burgundy/25" data-testid="opening-note">
+                Recorded as Opening stock for {fmtDay(app.openingStockDate!)}, not as a purchase.
+              </p>
+            )}
+            {mode === "in" && expiryRows.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-sm">
+                {expiryRows.map((e) => <li key={e.date}>{formatQty(e.quantity)} {unit?.symbol} expire on <strong>{fmtDay(e.date)}</strong></li>)}
+              </ul>
+            )}
             {dateTouched && occurredAt && occurredAt.slice(0, 10) < nowLocalInput().slice(0, 10) && (
               <p className="mt-3 rounded-xl bg-burgundy px-3 py-2 text-sm font-semibold text-paper" data-testid="backdate-note">
                 Recording for {new Date(occurredAt).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. It will show in that day&apos;s report.
@@ -381,9 +433,32 @@ export function StockMoveForm({
                   <Input id="source" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} />
                 </Field>
               )}
+              <div className="sm:col-span-2">
+                <ExpiryEditor lines={expiries} onChange={setExpiries} unit={unit?.symbol ?? ""} total={qtyValid ? qty : null} />
+              </div>
+              {isOpening && (
+                <p className="sm:col-span-2 rounded-2xl bg-burgundy/10 px-3 py-2 text-sm text-ink ring-1 ring-burgundy/25" data-testid="opening-banner">
+                  <strong>Opening stock day.</strong> Stock in dated {fmtDay(app.openingStockDate!)} is recorded as Opening stock, not as a purchase.
+                </p>
+              )}
             </div>
           ) : (
             <div className="mt-4">
+              {needCompany && <CompanyBadge company={company} onChange={() => setCompany("")} />}
+              {batches.length > 0 && (
+                <div className="mb-4">
+                  <Field label="Expiry date" htmlFor="pick-expiry" hint="Which stock is going out. Soonest first uses the stock that expires first.">
+                    <Select id="pick-expiry" value={pickExpiry} onChange={(e) => setPickExpiry(e.target.value)} data-testid="pick-expiry">
+                      <option value="">Soonest first (recommended)</option>
+                      {batches.map((b) => (
+                        <option key={b.id} value={b.expiry_date}>
+                          {fmtDay(b.expiry_date)} · {formatQty(b.quantity)} {base} · {daysLabel(b.days_left)}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+              )}
               <p className="mb-2 text-sm font-medium">Reason <span className="text-burgundy">*</span></p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Reason">
                 {STOCK_OUT_REASONS.map((r) => (
@@ -444,6 +519,72 @@ export function StockMoveForm({
         </>
       )}
     </form>
+  );
+}
+
+/** Step one of a stock out in a shared account: which company is this stock for? */
+export function CompanyPicker({ companies, value, onChange }: { companies: string[]; value: string; onChange: (c: string) => void }) {
+  return (
+    <div data-testid="company-picker">
+      <p className="mb-3 text-sm text-muted">First, which company is this stock for?</p>
+      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Company">
+        {companies.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={value === c} onClick={() => onChange(c)}
+            className={clsx("h-20 rounded-3xl border-2 font-display text-xl font-bold transition",
+              value === c ? "border-burgundy bg-burgundy text-paper" : "border-burgundy/20 bg-paper text-ink hover:border-burgundy hover:text-burgundy")}>
+            {c}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function CompanyBadge({ company, onChange }: { company: string; onChange: () => void }) {
+  if (!company) return null;
+  return (
+    <p className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-burgundy/10 px-3 py-2 text-sm" data-testid="company-badge">
+      <span>For <strong>{company}</strong></span>
+      <button type="button" onClick={onChange} className="font-semibold text-burgundy hover:underline">Change company</button>
+    </p>
+  );
+}
+
+/** Expiry dates for a stock in: how many of the quantity received expire on each date (optional). */
+export function ExpiryEditor({ lines, onChange, unit, total, compact }: {
+  lines: ExpiryLine[]; onChange: (l: ExpiryLine[]) => void; unit: string; total: string | null; compact?: boolean;
+}) {
+  const set = (i: number, patch: Partial<ExpiryLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const sum = lines.reduce((t, l) => t + (Number(l.quantity.replace(/,/g, "")) || 0), 0);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <div className={clsx(!compact && "rounded-2xl bg-white/70 p-3 ring-1 ring-white")} data-testid="expiry-editor">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">Expiry dates <span className="font-normal text-muted">(optional)</span></p>
+        <button type="button" className="text-sm font-semibold text-burgundy hover:underline" data-testid="add-expiry"
+          onClick={() => onChange([...lines, { date: "", quantity: lines.length === 0 && total ? total : "" }])}>
+          + Add expiry date
+        </button>
+      </div>
+      {lines.length === 0 ? (
+        !compact && <p className="mt-1 text-xs text-muted">Add the date it expires. Different packs can have different dates: add one line for each.</p>
+      ) : (
+        <div className="mt-2 space-y-2">
+          {lines.map((l, i) => (
+            <div key={i} className="grid grid-cols-[1fr_7rem_auto] items-center gap-2">
+              <Input type="date" aria-label={`Expiry date ${i + 1}`} value={l.date} min={today} onChange={(e) => set(i, { date: e.target.value })} data-testid={`expiry-date-${i}`} />
+              <Input inputMode="decimal" aria-label={`Quantity expiring ${i + 1}`} placeholder={`Qty ${unit}`} value={l.quantity}
+                onChange={(e) => set(i, { quantity: e.target.value.replace(/[^\d.,]/g, "") })} data-testid={`expiry-qty-${i}`} />
+              <button type="button" aria-label="Remove expiry date" className="h-10 w-10 rounded-xl text-lg text-muted hover:bg-bad-bg hover:text-bad"
+                onClick={() => onChange(lines.filter((_, j) => j !== i))}>×</button>
+            </div>
+          ))}
+          {total && (
+            <p className="text-xs text-muted">{formatQty(String(sum))} of {formatQty(total)} {unit} have an expiry date{sum < Number(total) ? "; the rest has none" : ""}.</p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

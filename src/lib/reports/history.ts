@@ -1,3 +1,4 @@
+import { EMAIL_ON } from "@/lib/email-switch";
 import "server-only";
 import { query, queryOne } from "../db";
 import { addDays, formatMoney, todayIn } from "../format";
@@ -131,7 +132,7 @@ export async function runScheduledReports(now = new Date()) {
   // Delivery (only real when SMTP is configured, never faked).
   if (generated.length) {
     const ids = generated.map((g) => g.id);
-    if (!settings.email_enabled || settings.email_recipients.length === 0) {
+    if (!EMAIL_ON || !settings.email_enabled || settings.email_recipients.length === 0) {
       await query("UPDATE generated_reports SET delivery_status='not_requested' WHERE id = ANY($1::bigint[])", [ids]);
     } else if (!(await smtpConfigured())) {
       await query(

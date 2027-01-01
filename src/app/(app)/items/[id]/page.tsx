@@ -1,3 +1,4 @@
+import { itemBatches, expiryLabel } from "@/lib/expiry";
 import Link from "next/link";
 import { ItemPhotoEditor } from "@/components/item-photo";
 import { ChangePriceButton } from "@/components/price-dialog";
@@ -13,7 +14,7 @@ import { getItem, getItemConversions, getItemUnits, listTransactions } from "@/l
 import { listUnits } from "@/lib/catalog";
 import { buildReport, normaliseParams } from "@/lib/reports/engine";
 import { getSettings } from "@/lib/settings";
-import { formatDateTime, formatMoney, formatQty, formatUnitCost, reasonLabel, todayIn } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatQty, formatUnitCost, reasonLabel, todayIn } from "@/lib/format";
 
 export const metadata = { title: "Item" };
 
@@ -32,12 +33,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   const type = (["stock_in", "stock_out", "reversal", "revaluation"].includes(sp.type ?? "") ? sp.type : null) as "stock_in" | null;
   const page = Math.max(1, Number(sp.page ?? 1) || 1);
 
-  const [report, txns, conversions, units, allUnits] = await Promise.all([
+  const [report, txns, conversions, units, allUnits, batches] = await Promise.all([
     buildReport(period, s),
     listTransactions({ itemId: id, type, limit: 30, offset: (page - 1) * 30 }),
     getItemConversions(id),
     getItemUnits(id),
     listUnits(),
+    itemBatches(id, s.timezone),
   ]);
   const b = report.balances[0];
   const pages = Math.max(1, Math.ceil(txns.total / 30));
@@ -124,6 +126,21 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             <p className="text-sm text-muted">No data for this period.</p>
           )}
           <p className="mt-4 text-xs text-muted">Closing = Opening + Received − Issued ± Corrections, calculated from the transaction history.</p>
+        </Panel>
+        <Panel title="Expiry dates">
+          {batches.length === 0 ? (
+            <p className="text-sm text-muted">No expiry dates recorded. Add them when you stock in.</p>
+          ) : (
+            <ul className="divide-y divide-black/5 text-sm" data-testid="item-batches">
+              {batches.map((bt) => (
+                <li key={bt.id} className="flex items-center justify-between gap-3 py-2">
+                  <span><b>{formatDate(bt.expiry_date)}</b> <span className={`text-xs font-semibold ${bt.days_left < 0 ? "text-bad" : bt.days_left <= 30 ? "text-warn" : "text-muted"}`}>{expiryLabel(bt.days_left)}</span></span>
+                  <span className="font-semibold">{formatQty(bt.quantity)} {item.unit_symbol}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href="/expiry" className="mt-3 inline-block text-sm font-semibold text-burgundy hover:underline">Expiry report</Link>
         </Panel>
         <Panel title="Units">
           <ConversionManager

@@ -10,7 +10,7 @@ import { ItemPicker, type PickerItem } from "./item-picker";
 import { Button, Field, Input, Select, Spinner, StatusBadge, buttonClass } from "./ui/primitives";
 import { useToast } from "./ui/toast";
 import { useApp } from "./app-context";
-import { WhenPicker, nowLocalInput } from "./stock-move-form";
+import { CompanyBadge, CompanyPicker, WhenPicker, nowLocalInput } from "./stock-move-form";
 import { SuccessCheck } from "./motion";
 import { api, newRequestId } from "@/lib/client";
 import { add, cmp, isValidQty, mulFactor } from "@/lib/decimal";
@@ -52,6 +52,8 @@ export function StockOutBatchForm() {
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [workerId, setWorkerId] = useState("");
   const [recipient, setRecipient] = useState("");
+  const [company, setCompany] = useState("");
+  const companies = app.companies ?? [];
   const [reference, setReference] = useState("");
   const [occurredAt, setOccurredAt] = useState("");
   const [dateTouched, setDateTouched] = useState(false);
@@ -113,6 +115,7 @@ export function StockOutBatchForm() {
     return null;
   };
   const problems: string[] = [];
+  if (companies.length && !company) problems.push("Choose the company this stock is for.");
   if (!workerId) problems.push("Choose the worker taking the items.");
   if (!filled.length) problems.push("Add at least one item.");
   filled.forEach((l, i) => { const p = lineProblem(l); if (p) problems.push(`Line ${i + 1}, ${l.item!.name}: ${p}`); });
@@ -138,7 +141,7 @@ export function StockOutBatchForm() {
       const res = await api<{ txns: { txn_no: string; item_id: string }[]; items: Saved[] }>("/api/stock/out/batch", {
         method: "POST",
         json: {
-          worker_id: workerId || null, recipient, reference,
+          worker_id: workerId || null, recipient, reference, company: company || null,
           occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
           lines: filled.map((l) => ({ item_id: l.item!.id, quantity: l.qty, unit_id: l.unitId, reason: l.reason, notes: l.notes, request_id: l.requestId })),
         },
@@ -204,6 +207,7 @@ export function StockOutBatchForm() {
       <div>
         <div className="rounded-3xl bg-rose p-5 ring-1 ring-burgundy/15">
           <p className="font-semibold">Take out {filled.length} item{filled.length === 1 ? "" : "s"} for {worker?.name}?</p>
+          {company && <p className="mt-1 text-sm">For <strong>{company}</strong></p>}
           {(recipient || reference || dateTouched) && (
             <p className="mt-1 text-sm text-muted">
               {[recipient && `To ${recipient}`, reference && `Ref ${reference}`, dateTouched && occurredAt && new Date(occurredAt).toLocaleString()].filter(Boolean).join(" · ")}
@@ -235,8 +239,10 @@ export function StockOutBatchForm() {
   }
 
   // ------------------------------------------------------------ edit
+  if (companies.length && !company) return <CompanyPicker companies={companies} value={company} onChange={setCompany} />;
   return (
     <div>
+      <CompanyBadge company={company} onChange={() => setCompany("")} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Worker taking the items" htmlFor="worker" required
           error={touched && !workerId ? "Choose the worker." : null}

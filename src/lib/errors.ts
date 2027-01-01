@@ -30,6 +30,8 @@ const FRIENDLY: Record<string, { status: number; message?: string }> = {
   LEDGER_IMMUTABLE: { status: 409 },
   NO_STOCK: { status: 409 },
   NO_CHANGE: { status: 409 },
+  INVALID_EXPIRY: { status: 400 },
+  EXPIRY_TOO_MUCH: { status: 400 },
 };
 
 /** Turns DB, validation and app errors into a consistent JSON response. */

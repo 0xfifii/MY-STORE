@@ -137,13 +137,13 @@ export async function reportToXlsx(r: ReportData): Promise<Buffer> {
       ["Txn ID", 12], ["Date & time", 19], ["Type", 10], ["Item", 28], ["Item code", 13], ["Quantity", 11, qtyFmt], ["Unit", 8], ["Cost per unit", 14, costFmt],
       ...(sec.stockIn ? [["Cost of stock in", 16, moneyFmt] as [string, number, string]] : []),
       ...(sec.stockOut ? [["Cost of stock out", 16, moneyFmt] as [string, number, string]] : []),
-      ["Supplier", 20], ["Reason", 14], ["Taken by (worker)", 20], ["Destination", 18], ["Reference", 16], ["Notes", 28], ["Recorded by", 16],
+      ["Supplier", 20], ["Reason", 14], ["Company", 14], ["Taken by (worker)", 20], ["Destination", 18], ["Reference", 16], ["Notes", 28], ["Recorded by", 16],
     ], r.movements.map((t) => {
       const isIn = t.txn_type === "stock_in";
       return [t.txn_no, formatDateTime(t.occurred_at, tz), isIn ? "Stock in" : "Stock out", t.item_name, t.item_sku, Number(t.entered_quantity),
         t.entered_unit_symbol, Number(t.entered_unit_cost),
         ...(sec.stockIn ? [isIn ? Number(t.total_value) : null] : []), ...(sec.stockOut ? [!isIn ? Number(t.total_value) : null] : []),
-        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label) : null, isIn ? null : reasonLabel(t.reason), t.worker_name, t.recipient,
+        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label) : null, isIn ? null : reasonLabel(t.reason), t.company, t.worker_name, t.recipient,
         t.reference, t.notes, t.user_name];
     }));
     const tr = ws.addRow([]);

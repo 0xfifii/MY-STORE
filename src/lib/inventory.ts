@@ -62,6 +62,7 @@ export type TxnRow = {
   reason: string | null;
   supplier_label: string | null;
   recipient: string | null;
+  company: string | null;
   reference: string | null;
   notes: string | null;
   reverses_id: string | null;
@@ -101,7 +102,7 @@ export const TXN_SELECT = `
          t.entered_quantity::text, eu.symbol AS entered_unit_symbol, t.entered_unit_cost::text,
          t.quantity::text, bu.symbol AS unit_symbol, t.unit_cost::text, t.total_value::text,
          t.balance_after::text, t.value_after::text,
-         t.reason, coalesce(sp.name, t.supplier_name) AS supplier_label, t.recipient, t.reference, t.notes,
+         t.reason, coalesce(sp.name, t.supplier_name) AS supplier_label, t.recipient, t.company, t.reference, t.notes,
          t.reverses_id::text, ot.txn_no AS reverses_txn_no, rv.txn_no AS reversed_by_txn_no,
          t.correction_reason, t.occurred_at, t.created_at, us.name AS user_name,
          t.worker_id, wk.name AS worker_name, c.name AS category_name, t.source
@@ -483,17 +484,44 @@ export async function assertDateAllowed(user: { role: Role; permissions: string[
   }
 }
 
+/** Stock received on the business's opening stock day (1 Jan 2027 by default) is recorded as Opening stock. */
+async function isOpeningDay(client: PoolClient, occurredAt: string | null) {
+  const r = await client.query<{ o: boolean }>(
+    "SELECT coalesce((coalesce($1::timestamptz, now()) AT TIME ZONE timezone)::date = opening_stock_date, false) AS o FROM settings LIMIT 1",
+    [occurredAt],
+  );
+  return Boolean(r.rows[0]?.o);
+}
+
+/** Passes expiry lines (stock in) or the picked expiry date (stock out) to the batch trigger for the next ledger row. */
+/** Checks the company picked for a stock out against the account's list and passes it to the ledger trigger. */
+async function setCompany(client: PoolClient, company: string | null) {
+  const r = await client.query<{ companies: string[] }>("SELECT companies FROM settings LIMIT 1");
+  const list = r.rows[0]?.companies ?? [];
+  const match = company ? list.find((c) => c.toLowerCase() === company.toLowerCase()) : null;
+  if (company && !match) throw new AppError("INVALID_COMPANY", "Choose a company from the list.", 400);
+  await client.query("SELECT set_config('palm.company', $1, true)", [match ?? ""]);
+}
+
+async function setExpiry(client: PoolClient, expiries: { date: string; quantity: string }[] | null, pick: string | null) {
+  await client.query("SELECT set_config('palm.expiries', $1, true), set_config('palm.expiry_date', $2, true)",
+    [expiries && expiries.length ? JSON.stringify(expiries.map((e) => ({ date: e.date, quantity: e.quantity.replace(/,/g, "") }))) : "", pick ?? ""]);
+}
+
 export async function recordStockIn(input: z.infer<typeof stockInSchema>, userId: string) {
   return withTransaction(async (client) => {
     if (input.supplier_id) {
       const s = await client.query("SELECT name FROM suppliers WHERE id = $1", [input.supplier_id]);
       if (!s.rowCount) throw new AppError("INVALID_SUPPLIER", "Supplier not found.");
     }
+    const opening = await isOpeningDay(client, input.occurred_at);
+    await setExpiry(client, input.expiries, null);
     const { rows } = await client.query(
-      "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
       [input.item_id, input.quantity, input.unit_id, input.unit_cost, input.supplier_id, input.supplier_name,
-       input.reference, input.notes, input.occurred_at, userId, input.request_id],
+       input.reference, input.notes, input.occurred_at, userId, input.request_id, opening],
     );
+    await setExpiry(client, null, null);
     // The latest purchase price becomes the item's price.
     await client.query("UPDATE items i SET price = t.unit_cost FROM stock_transactions t WHERE t.id = $1::bigint AND i.id = t.item_id", [rows[0].id]);
     return rows[0] as { id: string; txn_no: string };
@@ -511,16 +539,19 @@ export async function recordStockInBatch(input: z.infer<typeof stockInBatchSchem
     const names = new Map(
       (await client.query<{ id: string; name: string }>("SELECT id::text, name FROM items WHERE id = ANY($1::uuid[])", [ids])).rows.map((r) => [r.id, r.name]),
     );
+    const opening = await isOpeningDay(client, input.occurred_at);
     const out: { id: string; txn_no: string; item_id: string }[] = [];
     for (const [i, l] of input.lines.entries()) {
       const name = names.get(l.item_id);
       if (!name) throw new AppError("ITEM_NOT_FOUND", `Line ${i + 1}: item not found.`, 404, { line: i });
       try {
+        await setExpiry(client, l.expiries, null);
         const { rows } = await client.query(
-          "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+          "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
           [l.item_id, l.quantity, l.unit_id, l.unit_cost, input.supplier_id, input.supplier_id ? null : input.supplier_name,
-           input.reference, l.notes, input.occurred_at, userId, l.request_id],
+           input.reference, l.notes, input.occurred_at, userId, l.request_id, opening],
         );
+        await setExpiry(client, null, null);
         await client.query("UPDATE items i SET price = t.unit_cost FROM stock_transactions t WHERE t.id = $1::bigint AND i.id = t.item_id", [rows[0].id]);
         out.push({ ...(rows[0] as { id: string; txn_no: string }), item_id: l.item_id });
       } catch (e) {
@@ -541,11 +572,14 @@ export async function recordStockOut(input: z.infer<typeof stockOutSchema>, user
       // Picked up by the attach_worker trigger when the ledger row is inserted.
       await client.query("SELECT set_config('mystore.worker_id', $1, true)", [String(input.worker_id)]);
     }
+    await setCompany(client, input.company);
+    await setExpiry(client, null, input.expiry_date);
     const { rows } = await client.query(
       "SELECT id::text, txn_no FROM stock_out($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [input.item_id, input.quantity, input.unit_id, input.reason, input.recipient, input.reference, input.notes,
        userId, input.request_id, input.occurred_at ?? null],
     );
+    await setExpiry(client, null, null);
     return rows[0] as { id: string; txn_no: string };
   });
 }
@@ -556,6 +590,7 @@ export async function recordStockOut(input: z.infer<typeof stockOutSchema>, user
  */
 export async function recordStockOutBatch(input: z.infer<typeof stockOutBatchSchema>, userId: string) {
   return withTransaction(async (client) => {
+    await setCompany(client, input.company);
     if (input.worker_id) {
       const w = await client.query("SELECT 1 FROM workers WHERE id = $1 AND archived_at IS NULL", [input.worker_id]);
       if (!w.rowCount) throw new AppError("INVALID_WORKER", "Choose a worker from the list.");
@@ -570,11 +605,13 @@ export async function recordStockOutBatch(input: z.infer<typeof stockOutBatchSch
       const name = names.get(l.item_id);
       if (!name) throw new AppError("ITEM_NOT_FOUND", `Line ${i + 1}: item not found.`, 404, { line: i });
       try {
+        await setExpiry(client, null, l.expiry_date);
         const { rows } = await client.query(
           "SELECT id::text, txn_no FROM stock_out($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
           [l.item_id, l.quantity, l.unit_id, l.reason, input.recipient, input.reference, l.notes,
            userId, l.request_id, input.occurred_at ?? null],
         );
+        await setExpiry(client, null, null);
         out.push({ ...(rows[0] as { id: string; txn_no: string }), item_id: l.item_id });
       } catch (e) {
         const f = friendlyDbError(e);

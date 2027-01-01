@@ -21,7 +21,7 @@ const ROLE_HELP: Record<Role, string> = {
   viewer: "Can look at inventory and download reports. Can't change anything.",
 };
 
-export function UsersManager({ users, meId, categories, mailReady = true }: { users: U[]; meId: string; categories: { id: number; name: string }[]; mailReady?: boolean }) {
+export function UsersManager({ users, meId, categories, mailReady = true, emailOn = true }: { users: U[]; meId: string; categories: { id: number; name: string }[]; mailReady?: boolean; emailOn?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const [modal, setModal] = useState<null | { kind: "new" } | { kind: "password"; user: U }>(null);
@@ -29,7 +29,7 @@ export function UsersManager({ users, meId, categories, mailReady = true }: { us
   const [welcomeUser, setWelcomeUser] = useState<U | null>(null);
   const [removeUser, setRemoveUser] = useState<U | null>(null);
   const [f, setF] = useState({ name: "", email: "", role: "staff" as Role, password: "" });
-  const [welcome, setWelcome] = useState({ send_welcome: true, include_password: true });
+  const [welcome, setWelcome] = useState({ send_welcome: emailOn, include_password: emailOn });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -121,7 +121,7 @@ export function UsersManager({ users, meId, categories, mailReady = true }: { us
                 {cats && u.role !== "owner" && (
                   <p className="mt-2 text-xs text-muted">Only these categories: <span className="font-medium text-ink">{cats.join(", ")}</span></p>
                 )}
-                {u.id !== meId && (
+                {emailOn && u.id !== meId && (
                   <p className={`mt-2 flex items-center gap-1.5 text-xs ${u.welcome?.status === "sent" ? "text-ok" : u.welcome ? "text-bad" : "text-muted"}`}>
                     <Mail className="size-3.5 shrink-0" />
                     {u.welcome?.status === "sent" ? `Welcome email sent ${u.welcome.at}` : u.welcome ? `Welcome email not delivered (${u.welcome.at}): ${u.welcome.error ?? "failed"}` : "No welcome email sent yet"}
@@ -139,7 +139,7 @@ export function UsersManager({ users, meId, categories, mailReady = true }: { us
                 <Button size="sm" variant="secondary" onClick={() => { setF({ ...f, password: "" }); setErr(null); setModal({ kind: "password", user: u }); }}>
                   <KeyRound className="size-4" /> Password
                 </Button>
-                {u.id !== meId && u.is_active && (
+                {emailOn && u.id !== meId && u.is_active && (
                   <Button size="sm" variant="secondary" onClick={() => setWelcomeUser(u)}>
                     <Mail className="size-4" /> {u.welcome?.status === "sent" ? "Resend welcome email" : "Send welcome email"}
                   </Button>
@@ -179,7 +179,7 @@ export function UsersManager({ users, meId, categories, mailReady = true }: { us
           <Field label={modal?.kind === "new" ? "Temporary password" : "New password"} htmlFor="nu-pw" required hint="At least 8 characters. Share it with the person privately.">
             <Input id="nu-pw" type="text" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
           </Field>
-          {modal?.kind === "new" && (
+          {emailOn && modal?.kind === "new" && (
             <div className="space-y-2 rounded-2xl bg-white/70 p-3 text-sm ring-1 ring-white">
               <label className="flex items-start gap-2.5">
                 <input type="checkbox" className="mt-0.5 size-4 accent-burgundy" checked={welcome.send_welcome} onChange={(e) => setWelcome({ ...welcome, send_welcome: e.target.checked })} />

@@ -68,7 +68,15 @@ export const itemUpdateSchema = z.object({
   unit_factor: z.string().trim().regex(/^\d+(\.\d{1,6})?$/, "Enter a number").refine((v) => Number(v) > 0, "Must be more than 0").optional().nullable(),
 });
 
+const isoDay = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick an expiry date");
+/** Expiry dates for a stock in: how many of the quantity received (in the same unit) expire on each date. */
+const expiryLines = z.array(z.object({ date: isoDay, quantity: positiveQty })).max(10, "Up to 10 expiry dates").optional().default([])
+  .refine((l) => new Set(l.map((x) => x.date)).size === l.length, "Each expiry date can only be used once");
+const optDay = z.string().trim().optional().nullable().transform((v) => (v ? v : null))
+  .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: "Invalid expiry date" });
+
 export const stockInSchema = z.object({
+  expiries: expiryLines,
   item_id: uuid,
   quantity: positiveQty,
   unit_id: z.coerce.number().int().positive(),
@@ -90,7 +98,13 @@ const stockOutReason = z.enum(["store_usage", "kitchen_usage", "bakery_usage", "
   message: "Choose a reason",
 });
 
+const optCompany = z.string().trim().max(80).optional().nullable().transform((v) => (v ? v : null));
+
 export const stockOutSchema = z.object({
+  /** Which company the stock is for (Palmspring or Palm Bite), when the account serves both. */
+  company: optCompany,
+  /** Take from the stock expiring on this date first (otherwise the soonest to expire goes first). */
+  expiry_date: optDay,
   item_id: uuid,
   quantity: positiveQty,
   unit_id: z.coerce.number().int().positive(),
@@ -111,6 +125,7 @@ export const stockOutSchema = z.object({
 /** Several items taken out by one worker at once (up to 20 lines), each with its own quantity and reason. */
 export const MAX_BATCH_LINES = 20;
 export const stockOutBatchSchema = z.object({
+  company: optCompany,
   worker_id: optInt,
   recipient: optText(200),
   reference: optText(120),
@@ -126,6 +141,7 @@ export const stockOutBatchSchema = z.object({
       quantity: positiveQty,
       unit_id: z.coerce.number().int().positive(),
       reason: stockOutReason,
+      expiry_date: optDay,
       notes: optText(1000),
       request_id: uuid,
     }))
@@ -150,6 +166,7 @@ export const stockInBatchSchema = z.object({
       quantity: positiveQty,
       unit_id: z.coerce.number().int().positive(),
       unit_cost: moneyString,
+      expiries: expiryLines,
       notes: optText(1000),
       request_id: uuid,
     }))

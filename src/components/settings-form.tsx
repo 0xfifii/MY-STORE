@@ -24,7 +24,7 @@ const CURRENCIES = [
   { code: "EUR", symbol: "€", label: "Euro (€)" },
 ];
 
-export function SettingsForm({ initial, timezones, smtpReady, cronReady }: { initial: S; timezones: string[]; smtpReady: boolean; cronReady: boolean }) {
+export function SettingsForm({ initial, timezones, smtpReady, cronReady, emailOn = true }: { initial: S; timezones: string[]; smtpReady: boolean; cronReady: boolean; emailOn?: boolean }) {
   const [s, setS] = useState({ ...initial, auto_report_time: initial.auto_report_time.slice(0, 5), recipients: initial.email_recipients.join(", ") });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -130,7 +130,7 @@ export function SettingsForm({ initial, timezones, smtpReady, cronReady }: { ini
         </div>
       </Panel>
 
-      <Panel title="Automatic report emails">
+      {emailOn && <Panel title="Automatic report emails">
         {!smtpReady && (
           <p className="mb-4 rounded-2xl bg-warn-bg px-3 py-2 text-sm text-warn">
             No mail account is set up yet, so reports are only saved to Report History. Add one under <strong>Email account</strong> below.
@@ -148,7 +148,7 @@ export function SettingsForm({ initial, timezones, smtpReady, cronReady }: { ini
             <Input id="rcp" value={s.recipients} onChange={(e) => setS({ ...s, recipients: e.target.value })} placeholder="owner@example.com, manager@example.com" />
           </Field>
         </div>
-      </Panel>
+      </Panel>}
 
       {err && <p role="alert" className="rounded-2xl bg-bad-bg px-4 py-3 text-sm text-bad">{err}</p>}
       <div className="flex justify-end"><Button type="submit" size="lg" loading={busy}>Save settings</Button></div>

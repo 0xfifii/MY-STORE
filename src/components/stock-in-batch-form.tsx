@@ -10,7 +10,7 @@ import { ItemPicker, type PickerItem } from "./item-picker";
 import { Button, Field, Input, Select, Spinner, StatusBadge, buttonClass } from "./ui/primitives";
 import { useToast } from "./ui/toast";
 import { useApp } from "./app-context";
-import { WhenPicker, nowLocalInput } from "./stock-move-form";
+import { ExpiryEditor, WhenPicker, fmtDay, nowLocalInput } from "./stock-move-form";
 import { SuccessCheck } from "./motion";
 import { api, newRequestId } from "@/lib/client";
 import { isValidQty, mulFactor } from "@/lib/decimal";
@@ -20,11 +20,11 @@ const MAX_LINES = 20;
 
 type UnitOpt = { unit_id: number; symbol: string; name: string; factor: string; is_base: boolean; allow_decimal: boolean };
 type LineItem = PickerItem & { avg_cost: string; price: string | null; unit_id: number; archived_at: string | null; allow_fraction: boolean; default_supplier_id: number | null };
-type Line = { key: string; item: LineItem | null; units: UnitOpt[]; loading: boolean; qty: string; unitId: number | null; cost: string; notes: string; requestId: string };
+type Line = { key: string; item: LineItem | null; units: UnitOpt[]; loading: boolean; qty: string; unitId: number | null; cost: string; notes: string; requestId: string; expiries: { date: string; quantity: string }[] };
 type Supplier = { id: number; name: string };
 type Saved = { id: string; name: string; quantity: string; unit_symbol: string; status: StockStatus };
 
-const blankLine = (): Line => ({ key: newRequestId(), item: null, units: [], loading: false, qty: "", unitId: null, cost: "", notes: "", requestId: newRequestId() });
+const blankLine = (): Line => ({ key: newRequestId(), item: null, units: [], loading: false, qty: "", unitId: null, cost: "", notes: "", requestId: newRequestId(), expiries: [] });
 const trimCost = (v: string | number) => String(Math.round(Number(v) * 100) / 100);
 const clean = (v: string) => v.replace(/,/g, "");
 
@@ -105,6 +105,12 @@ export function StockInBatchForm() {
   const problems: string[] = [];
   if (!filled.length) problems.push("Add at least one item.");
   filled.forEach((l, i) => { const p = lineProblem(l); if (p) problems.push(`Line ${i + 1}, ${l.item!.name}: ${p}`); });
+  filled.forEach((l, i) => {
+    const ex = l.expiries.filter((e) => e.date || e.quantity);
+    if (ex.some((e) => !e.date || !isValidQty(e.quantity))) problems.push(`Line ${i + 1}, ${l.item!.name}: each expiry date needs a date and a quantity.`);
+    else if (isValidQty(l.qty) && ex.reduce((t, e) => t + Number(clean(e.quantity)), 0) > Number(clean(l.qty)) + 1e-9) problems.push(`Line ${i + 1}, ${l.item!.name}: the expiry quantities add up to more than received.`);
+  });
+  const openingDay = !!app.openingStockDate && (dateTouched && occurredAt ? occurredAt : nowLocalInput()).slice(0, 10) === app.openingStockDate;
   if (dateTouched && occurredAt && new Date(occurredAt).getTime() > Date.now() + 5 * 60000) problems.push("The date can't be in the future.");
   const totalValue = filled.reduce((a, l) => a + lineTotal(l), 0);
   const supplierLabel = suppliers.find((s) => String(s.id) === supplierId)?.name ?? supplierName;
@@ -126,7 +132,8 @@ export function StockInBatchForm() {
         json: {
           supplier_id: supplierId || null, supplier_name: supplierId ? null : supplierName, reference,
           occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
-          lines: filled.map((l) => ({ item_id: l.item!.id, quantity: clean(l.qty), unit_id: l.unitId, unit_cost: clean(l.cost) || "0", notes: l.notes, request_id: l.requestId })),
+          lines: filled.map((l) => ({ item_id: l.item!.id, quantity: clean(l.qty), unit_id: l.unitId, unit_cost: clean(l.cost) || "0", notes: l.notes, request_id: l.requestId,
+            expiries: l.expiries.filter((e) => e.date || e.quantity).map((e) => ({ date: e.date, quantity: clean(e.quantity) })) })),
         },
       });
       setSaved(res);
@@ -188,6 +195,11 @@ export function StockInBatchForm() {
       <div>
         <div className="rounded-3xl bg-rose p-5 ring-1 ring-burgundy/15">
           <p className="font-semibold">Receive {filled.length} item{filled.length === 1 ? "" : "s"}{supplierLabel ? ` from ${supplierLabel}` : ""}?</p>
+          {openingDay && (
+            <p className="mt-2 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold ring-1 ring-burgundy/25" data-testid="opening-note">
+              Recorded as Opening stock for {fmtDay(app.openingStockDate!)}, not as a purchase.
+            </p>
+          )}
           {(reference || dateTouched) && (
             <p className="mt-1 text-sm text-muted">
               {[reference && `Ref ${reference}`, dateTouched && occurredAt && new Date(occurredAt).toLocaleString()].filter(Boolean).join(" · ")}
@@ -291,6 +303,7 @@ export function StockInBatchForm() {
                   {l.notes !== "" && (
                     <Input className="mt-2 h-10" placeholder="Note" value={l.notes.trimStart()} onChange={(e) => patch(l.key, { notes: e.target.value || " " })} />
                   )}
+                  <div className="mt-2"><ExpiryEditor compact lines={l.expiries} onChange={(ex) => patch(l.key, { expiries: ex })} unit={u?.symbol ?? ""} total={isValidQty(l.qty) ? clean(l.qty) : null} /></div>
                   {problem && <p className="mt-2 text-sm text-bad">{problem}</p>}
                 </>
               )}

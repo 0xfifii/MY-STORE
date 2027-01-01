@@ -18,6 +18,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         currencySymbol: s.currency_symbol,
         currencyCode: s.currency_code,
         timezone: s.timezone,
+        openingStockDate: s.opening_stock_date,
+        companies: s.companies,
       }}
     >
       <AppShell>{children}</AppShell>

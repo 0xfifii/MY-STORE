@@ -15,6 +15,10 @@ export type AppCtx = {
   currencySymbol: string;
   currencyCode: string;
   timezone: string;
+  /** Stock in on this day is Opening stock. */
+  openingStockDate: string | null;
+  /** Companies a stock out can be for (Palmspring, Palm Bite); empty = no choice. */
+  companies: string[];
 };
 
 const Ctx = createContext<AppCtx | null>(null);

@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { EMAIL_ON } from "@/lib/email-switch";
 import { PageHeader, Panel } from "@/components/ui/primitives";
 import { MailComposer } from "@/components/mail-composer";
 import { ResendButton } from "@/components/email-dialog";
@@ -16,6 +18,7 @@ const KIND: Record<string, string> = {
 
 export default async function MailPage() {
   const user = await requirePageUser("mail.send");
+  if (!EMAIL_ON) redirect("/dashboard");
   const s = await getSettings();
   const [users, ready, log] = await Promise.all([
     query<{ name: string; email: string }>("SELECT name, email FROM users WHERE is_active AND deleted_at IS NULL AND store_id = current_store() ORDER BY name"),

@@ -1,3 +1,4 @@
+import { EMAIL_ON } from "@/lib/email-switch";
 import "server-only";
 import nodemailer from "nodemailer";
 import { currentStoreId, query, queryOne, withStore } from "./db";
@@ -99,6 +100,7 @@ async function sendViaBrevo(cfg: MailConfig, m: { to: string[]; subject: string;
 }
 
 export async function smtpConfigured() {
+  if (!EMAIL_ON) return false;
   return (await mailConfig()) !== null;
 }
 
@@ -150,6 +152,7 @@ export async function sendMail(opts: {
   payload?: Omit<MailPayload, "text" | "html" | "replyTo">;
   resendOf?: string | null;
 }) {
+  if (!EMAIL_ON) throw new Error("Email is turned off in this app.");
   const cfg0 = await mailConfig();
   const store = (await queryOne<{ store_name: string }>("SELECT store_name FROM settings LIMIT 1").catch(() => null))?.store_name || "Palm Store";
   // Every email carries the Palm Store look and a recognisable sender name.

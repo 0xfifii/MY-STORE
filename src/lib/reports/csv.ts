@@ -84,13 +84,13 @@ export function reportToCsv(r: ReportData): Buffer {
     lines.push([sec.stockIn && sec.stockOut ? "STOCK IN AND STOCK OUT" : sec.stockIn ? "STOCK IN" : "STOCK OUT"]);
     lines.push(["Txn ID", "Date & time", "Type", "Item", "Item code", "Quantity", "Unit", `Cost per unit (${cur})`,
       ...(sec.stockIn ? [`Cost of stock in (${cur})`] : []), ...(sec.stockOut ? [`Cost of stock out (${cur})`] : []),
-      "Supplier", "Reason", "Taken by (worker)", "Destination", "Reference", "Notes", "Recorded by"]);
+      "Supplier", "Reason", "Company", "Taken by (worker)", "Destination", "Reference", "Notes", "Recorded by"]);
     for (const t of r.movements) {
       const isIn = t.txn_type === "stock_in";
       lines.push([t.txn_no, formatDateTime(t.occurred_at, tz), isIn ? "Stock in" : "Stock out", t.item_name, t.item_sku,
         plainQty(t.entered_quantity), t.entered_unit_symbol, cost(t.entered_unit_cost),
         ...(sec.stockIn ? [isIn ? money(t.total_value) : ""] : []), ...(sec.stockOut ? [!isIn ? money(t.total_value) : ""] : []),
-        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label) : "", isIn ? "" : reasonLabel(t.reason), t.worker_name, t.recipient,
+        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label) : "", isIn ? "" : reasonLabel(t.reason), t.company ?? "", t.worker_name, t.recipient,
         t.reference, t.notes, t.user_name]);
     }
     if (!r.movements.length) lines.push(["No stock moved in this period"]);

@@ -12,7 +12,7 @@ export function TxnList({ rows, symbol, timeZone, showItem = true }: { rows: Txn
         const sign = t.direction > 0 ? "+" : "−";
         const detail =
           t.txn_type === "stock_out"
-            ? [reasonLabel(t.reason), t.worker_name ? `by ${t.worker_name}` : null, t.recipient].filter(Boolean).join(" · ")
+            ? [t.company ? `for ${t.company}` : null, reasonLabel(t.reason), t.worker_name ? `by ${t.worker_name}` : null, t.recipient].filter(Boolean).join(" · ")
             : t.txn_type === "stock_in"
               ? t.is_opening ? "Opening stock" : t.supplier_label ?? ""
               : t.txn_type === "revaluation" ? `New price ${formatMoney(t.entered_unit_cost, symbol)} per ${t.entered_unit_symbol}`

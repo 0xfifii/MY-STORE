@@ -167,7 +167,7 @@ export async function reportToPdf(r: ReportData): Promise<Buffer> {
       body.push([t.txn_no, formatDateTime(t.occurred_at, tz), { text: isIn ? "In" : "Out", bold: true, color: isIn ? "#1a1a1a" : BURGUNDY }, `${t.item_name} (${t.item_sku})`,
         right(`${isIn ? "+" : "−"}${formatQty(t.entered_quantity)} ${t.entered_unit_symbol}`), right(c(t.entered_unit_cost)),
         ...(sec.stockIn ? [right(isIn ? m(t.total_value) : "")] : []), ...(sec.stockOut ? [right(!isIn ? m(t.total_value) : "")] : []),
-        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label ?? "") : [[t.worker_name, t.recipient].filter(Boolean).join(" · to "), reasonLabel(t.reason)].filter(Boolean).join(", "),
+        isIn ? (t.is_opening ? "Opening stock" : t.supplier_label ?? "") : [t.company ? `For ${t.company}` : null, [t.worker_name, t.recipient].filter(Boolean).join(" · to "), reasonLabel(t.reason)].filter(Boolean).join(", "),
         [t.reference, t.notes].filter(Boolean).join(", ")]);
     }
     const cols = body[0].length;

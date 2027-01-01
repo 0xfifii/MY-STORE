@@ -4,6 +4,8 @@ import { AppError } from "@/lib/errors";
 import { deleteItem, getItem, getItemUnits, updateItem } from "@/lib/inventory";
 import { itemUpdateSchema } from "@/lib/validation";
 import { can } from "@/lib/permissions";
+import { itemBatches } from "@/lib/expiry";
+import { getSettings } from "@/lib/settings";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,7 +14,9 @@ export const GET = handle<Ctx>(async (_req, { params }) => {
   const { id } = await params;
   const item = await getItem(id);
   if (!item) throw new AppError("ITEM_NOT_FOUND", "Item not found.", 404);
-  return ok({ item, units: await getItemUnits(id) });
+  const s = await getSettings();
+  const [units, batches] = await Promise.all([getItemUnits(id), itemBatches(id, s.timezone)]);
+  return ok({ item, units, batches });
 });
 
 export const PATCH = handle<Ctx>(async (req, { params }) => {

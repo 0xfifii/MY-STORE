@@ -1,3 +1,4 @@
+import { EMAIL_ON } from "@/lib/email-switch";
 import Link from "next/link";
 import { Download, TrendingDown, TrendingUp } from "@/components/hand-icons";
 import { PageHeader, Panel } from "@/components/ui/primitives";
@@ -144,7 +145,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       {tab === "item" && <div className="mb-4"><AuditItemSearch month={month} maxMonth={today.slice(0, 7)} itemName={itemName} /></div>}
 
       {tab === "overview" && (
-        <OverviewTab period={period} sym={sym} tz={s.timezone} link={link} canMail={can(user, "mail.send")}
+        <OverviewTab period={period} sym={sym} tz={s.timezone} link={link} canMail={EMAIL_ON && can(user, "mail.send")}
           mode={(["value", "quantity", "in", "out"].includes(sp.mode ?? "") ? sp.mode : "value") as DistMode}
           by={sp.by === "category" ? "category" : "item"} unit={sp.unit ?? null} />
       )}

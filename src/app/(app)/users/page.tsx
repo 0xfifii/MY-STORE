@@ -1,3 +1,4 @@
+import { EMAIL_ON } from "@/lib/email-switch";
 import { PageHeader } from "@/components/ui/primitives";
 import { UsersManager } from "@/components/users-manager";
 import { requirePageUser } from "@/lib/auth";
@@ -29,7 +30,7 @@ export default async function UsersPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader title="User Management" description="Give each staff member their own sign-in so every stock movement shows who recorded it." />
-      {!mailReady && (
+      {EMAIL_ON && !mailReady && (
         <div className="mb-4 rounded-3xl bg-warn-bg px-4 py-3 text-sm text-warn ring-1 ring-white">
           <strong>Welcome emails can&apos;t be delivered yet.</strong> The app has no email account to send from.{" "}
           <Link href="/settings#email" className="font-semibold underline">Add it in Store Settings</Link>, then use <strong>Send welcome email</strong> on each person below.
@@ -42,6 +43,7 @@ export default async function UsersPage() {
           permissions: u.permissions, allowed_category_ids: u.allowed_category_ids,
           welcome: (() => { const w = welcome.find((x) => x.user_id === u.id); return w ? { status: w.status, at: formatDateTime(w.sent_at, s.timezone), error: w.error } : null; })() }))}
         mailReady={mailReady}
+        emailOn={EMAIL_ON}
       />
     </div>
   );
