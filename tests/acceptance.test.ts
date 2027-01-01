@@ -1878,6 +1878,16 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     expect(inCsv).toContain(inPs.data.txn.txn_no);
     expect(inCsv).not.toContain(inPb.data.txn.txn_no);
     expect(inCsv).toContain("Cost of stock in,300.00");
+    // Stock out / stock in reports list only the items that moved that way; the full report lists everything.
+    const salt = (await S.post("/api/items", { name: "Unmoved Salt", unit_id: units["pcs"], min_stock_level: "0", request_id: randomUUID() })).data.id;
+    expect((await stockIn(S, salt, "4", "pcs", "10", { company: "Palmspring" })).status).toBe(201);
+    const outOnly = ((await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_out`)).data as Buffer).toString();
+    expect(outOnly).toContain("Peak Milk");
+    expect(outOnly).not.toContain("Unmoved Salt");
+    const inOnly = ((await S.get(`/api/reports/export?format=csv&preset=today&kind=stock_in&company=Palm%20Bite`)).data as Buffer).toString();
+    expect(inOnly).not.toContain("Unmoved Salt");
+    const full = ((await S.get(`/api/reports/export?format=csv&preset=today&kind=full`)).data as Buffer).toString();
+    expect(full).toContain("Unmoved Salt");
     // Reports start in 2026.
     const old = ((await S.get(`/api/reports/export?format=csv&from=2025-03-01&to=2025-03-31`)).data as Buffer).toString();
     expect(old).toContain("2026");

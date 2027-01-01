@@ -416,13 +416,16 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
       .sort((a, b) => Number(b.value) - Number(a.value) || Number(b.qty) - Number(a.qty) || b.count - a.count)
       .slice(0, 5);
 
-  // Movement report: only items that had stock in or stock out in the period; each day lists only that day's movers.
-  if (params.kind === "movement") {
-    const moved = (b: { in_qty: string; out_qty: string }) => Number(b.in_qty) > 0 || Number(b.out_qty) > 0;
+  // Movement, Stock In and Stock Out reports list only the items that moved that way in the period (each day
+  // lists only that day's movers). Only the Full report lists every item in the store.
+  if (params.kind === "movement" || params.kind === "stock_in" || params.kind === "stock_out") {
+    const kind = params.kind;
+    const moved = (b: { in_qty: string; out_qty: string }) =>
+      kind === "stock_in" ? Number(b.in_qty) > 0 : kind === "stock_out" ? Number(b.out_qty) > 0 : Number(b.in_qty) > 0 || Number(b.out_qty) > 0;
     const keep = new Set(balances.filter(moved).map((b) => b.item_id));
     const filtered = balances.filter((b) => keep.has(b.item_id));
     balances.length = 0; balances.push(...filtered);
-    for (const d of days) d.rows = d.rows.filter((r) => r.in !== "0" || r.out !== "0");
+    for (const d of days) d.rows = d.rows.filter((r) => (kind === "stock_in" ? r.in !== "0" : kind === "stock_out" ? r.out !== "0" : r.in !== "0" || r.out !== "0"));
     const sum = (f: (b: BalanceRow) => string) => filtered.reduce((a, b) => a + Number(f(b)), 0).toFixed(4);
     Object.assign(totals!, {
       opening_value: sum((b) => b.opening_value), in_value: sum((b) => b.in_value), out_value: sum((b) => b.out_value),
