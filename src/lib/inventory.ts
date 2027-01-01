@@ -1,3 +1,4 @@
+import { OPENING_DAY_STOCK } from "./opening-day";
 import "server-only";
 import type { PoolClient } from "pg";
 import type { z } from "zod";
@@ -678,11 +679,11 @@ export async function dashboardStats(timeZone: string) {
         GROUP BY u.symbol ORDER BY sum(i.quantity) DESC`,
     ),
     queryOne<{ in_value: string; out_value: string; in_count: number; out_count: number }>(
-      `SELECT coalesce(sum(total_value) FILTER (WHERE txn_type='stock_in'), 0)::text AS in_value,
+      `SELECT coalesce(sum(total_value) FILTER (WHERE txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::text AS in_value,
               coalesce(sum(total_value) FILTER (WHERE txn_type='stock_out'), 0)::text AS out_value,
-              count(*) FILTER (WHERE txn_type='stock_in')::int AS in_count,
+              count(*) FILTER (WHERE txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}))::int AS in_count,
               count(*) FILTER (WHERE txn_type='stock_out')::int AS out_count
-         FROM stock_transactions
+         FROM stock_transactions t
         WHERE occurred_at >= (date_trunc('day', now() AT TIME ZONE $1)) AT TIME ZONE $1`,
       [timeZone],
     ),
@@ -691,7 +692,7 @@ export async function dashboardStats(timeZone: string) {
          SELECT generate_series((now() AT TIME ZONE $1)::date - 6, (now() AT TIME ZONE $1)::date, interval '1 day')::date AS day
        )
        SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
-              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in'), 0)::text AS in_value,
+              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::text AS in_value,
               coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out'), 0)::text AS out_value
          FROM days d
          LEFT JOIN stock_transactions t

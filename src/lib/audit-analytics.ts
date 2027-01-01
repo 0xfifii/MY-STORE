@@ -1,3 +1,4 @@
+import { OPENING_DAY_STOCK } from "./opening-day";
 import "server-only";
 import { query, queryOne } from "./db";
 import { addDays } from "./format";
@@ -204,8 +205,8 @@ export async function stockOutAnalysis(r: Range) {
     `WITH b AS (SELECT ${B} AS s, ${E} AS e),
      agg AS (
        SELECT t.item_id,
-              coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.occurred_at < b.s), 0) AS opening,
-              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type = 'stock_in' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
+              coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.occurred_at < b.s OR (${OPENING_DAY_STOCK})), 0) AS opening,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type = 'stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
               coalesce(sum(t.quantity) FILTER (WHERE ${ISSUE} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_qty,
               coalesce(sum(t.total_value) FILTER (WHERE ${ISSUE} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_value,
               count(*) FILTER (WHERE ${ISSUE} AND t.occurred_at >= b.s AND t.occurred_at < b.e) AS issues
@@ -331,8 +332,8 @@ export type ItemMonthFigures = {
 async function itemFigures(itemId: string, r: Range) {
   return (await queryOne<ItemMonthFigures>(
     `WITH b AS (SELECT ${B} AS s, ${E} AS e)
-     SELECT trim_scale(coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.occurred_at < b.s), 0))::text AS opening,
-            trim_scale(coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND coalesce(t.source,'') <> 'count' AND t.occurred_at >= b.s), 0))::text AS in_qty,
+     SELECT trim_scale(coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.occurred_at < b.s OR (${OPENING_DAY_STOCK})), 0))::text AS opening,
+            trim_scale(coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND coalesce(t.source,'') <> 'count' AND t.occurred_at >= b.s), 0))::text AS in_qty,
             trim_scale(coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_out' AND coalesce(t.source,'') <> 'count' AND t.occurred_at >= b.s), 0))::text AS out_qty,
             trim_scale(coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.txn_type='reversal' AND t.occurred_at >= b.s), 0))::text AS corrections,
             trim_scale(coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.source = 'count' AND t.occurred_at >= b.s), 0))::text AS count_adj,

@@ -1,3 +1,4 @@
+import { OPENING_DAY_STOCK } from "../opening-day";
 import "server-only";
 import { query, queryOne } from "../db";
 import { getSettings, type StoreSettings } from "../settings";
@@ -181,6 +182,9 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     ($4::uuid IS NULL OR i.id = $4::uuid)
     AND ($5::int IS NULL OR i.category_id = $5::int)`;
 
+  // Opening stock (recorded on the opening stock day) and the reset's re-pricing of it belong to the opening
+  // balance, not to Stock In: on that day Stock In shows 0 and the Opening balance carries its value.
+  const OPEN = `((${OPENING_DAY_STOCK}) OR (t.txn_type = 'revaluation' AND t.correction_reason LIKE 'Opening stock valued%'))`;
   const balanceCte = `
     WITH bounds AS (
       SELECT ($1::date)::timestamp AT TIME ZONE $3 AS s,
@@ -188,14 +192,14 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     ),
     agg AS (
       SELECT t.item_id,
-        coalesce(sum(t.direction * t.quantity)    FILTER (WHERE t.occurred_at < b.s), 0) AS opening_qty,
-        coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.occurred_at < b.s), 0) AS opening_value,
-        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_in'  AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
-        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in'  AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_value,
+        coalesce(sum(t.direction * t.quantity)    FILTER (WHERE t.occurred_at < b.s OR ${OPEN}), 0) AS opening_qty,
+        coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.occurred_at < b.s OR ${OPEN}), 0) AS opening_value,
+        coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_qty,
+        coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK}) AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS in_value,
         coalesce(sum(t.quantity)    FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_qty,
         coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS out_value,
         coalesce(sum(t.direction * t.quantity)    FILTER (WHERE t.txn_type='reversal' AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS adj_qty,
-        coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.txn_type IN ('reversal','revaluation') AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS adj_value
+        coalesce(sum(t.direction * t.total_value) FILTER (WHERE t.txn_type IN ('reversal','revaluation') AND NOT ${OPEN} AND t.occurred_at >= b.s AND t.occurred_at < b.e), 0) AS adj_value
       FROM stock_transactions t CROSS JOIN bounds b
       WHERE t.occurred_at < b.e
       GROUP BY t.item_id
@@ -266,12 +270,13 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
   const dayList: string[] = [];
   for (let d = params.from; d <= params.to && dayList.length < 92; d = addDays(d, 1)) dayList.push(d);
   if (balances.length) {
-    const moves = await query<{ item_id: string; day: string; in_q: string; out_q: string; adj_q: string; in_v: string; out_v: string }>(
+    const moves = await query<{ item_id: string; day: string; in_q: string; op_q: string; out_q: string; adj_q: string; in_v: string; out_v: string }>(
       `SELECT t.item_id, to_char((t.occurred_at AT TIME ZONE $3)::date, 'YYYY-MM-DD') AS day,
-              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in'), 0)::text AS in_q,
+              coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::text AS in_q,
+              coalesce(sum(t.quantity) FILTER (WHERE ${OPENING_DAY_STOCK}), 0)::text AS op_q,
               coalesce(sum(t.quantity) FILTER (WHERE t.txn_type='stock_out'), 0)::text AS out_q,
               coalesce(sum(t.direction * t.quantity) FILTER (WHERE t.txn_type='reversal'), 0)::text AS adj_q,
-              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in'), 0)::numeric(20,2)::text AS in_v,
+              coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_in' AND NOT (${OPENING_DAY_STOCK})), 0)::numeric(20,2)::text AS in_v,
               coalesce(sum(t.total_value) FILTER (WHERE t.txn_type='stock_out'), 0)::numeric(20,2)::text AS out_v
          FROM stock_transactions t JOIN items i ON i.id = t.item_id
         WHERE t.occurred_at >= ($1::date)::timestamp AT TIME ZONE $3
@@ -297,12 +302,15 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
       const f = (x % S).toString().padStart(6, "0").replace(/0+$/, "");
       return `${neg ? "-" : ""}${x / S}${f ? "." + f : ""}`;
     };
-    const running = new Map(balances.map((b) => [b.item_id, toN(b.opening_qty)]));
+    // Start from the balance before the period; opening stock recorded during it joins that day's opening.
+    const periodOpening = new Map<string, bigint>();
+    for (const m of moves) periodOpening.set(m.item_id, (periodOpening.get(m.item_id) ?? 0n) + toN(m.op_q));
+    const running = new Map(balances.map((b) => [b.item_id, toN(b.opening_qty) - (periodOpening.get(b.item_id) ?? 0n)]));
     for (const d of dayList) {
       const rows: DaySheetRow[] = [];
       for (const b of balances) {
-        const open = running.get(b.item_id) ?? 0n;
         const m = mv.get(key(b.item_id, d));
+        const open = (running.get(b.item_id) ?? 0n) + (m ? toN(m.op_q) : 0n);
         const i = m ? toN(m.in_q) : 0n;
         const o = m ? toN(m.out_q) : 0n;
         const a = m ? toN(m.adj_q) : 0n;
@@ -340,7 +348,11 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     args,
   );
 
-  const stockIn = txns.filter((t) => t.txn_type === "stock_in");
+  const openDay = (await queryOne<{ d: string | null }>("SELECT opening_stock_date::text AS d FROM settings LIMIT 1"))?.d ?? null;
+  const isOpeningDayStock = (t: { txn_type: string; is_opening: boolean; occurred_at: string }) =>
+    t.txn_type === "stock_in" && t.is_opening && !!openDay &&
+    new Date(t.occurred_at).toLocaleDateString("en-CA", { timeZone: tz }) === openDay;
+  const stockIn = txns.filter((t) => t.txn_type === "stock_in" && !isOpeningDayStock(t));
   const stockOut = txns.filter((t) => t.txn_type === "stock_out");
   const corrections = txns.filter((t) => t.txn_type === "reversal" || t.txn_type === "revaluation");
 
@@ -431,7 +443,7 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
     topOut: rank("out"),
     days,
     byWorker,
-    movements: txns.filter((t) => t.txn_type !== "reversal" && t.txn_type !== "revaluation" && (params.kind !== "stock_in" || t.txn_type === "stock_in") && (params.kind !== "stock_out" || t.txn_type === "stock_out")),
+    movements: txns.filter((t) => t.txn_type !== "reversal" && t.txn_type !== "revaluation" && (params.kind !== "stock_in" || (t.txn_type === "stock_in" && !isOpeningDayStock(t))) && (params.kind !== "stock_out" || t.txn_type === "stock_out")),
     byCategory,
     stockStatus: {
       items: balances.filter((b) => !b.archived).length,

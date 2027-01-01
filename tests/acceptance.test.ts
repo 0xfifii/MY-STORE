@@ -1807,6 +1807,13 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     const b = await stockIn(S, milk, "2", "pcs", "100");
     const rows = (await db.query("SELECT id::text, is_opening FROM stock_transactions WHERE id = ANY($1::bigint[]) ORDER BY id", [[a.data.txn.id, b.data.txn.id]])).rows;
     expect(rows.map((x) => x.is_opening)).toEqual([true, false]);
+    // That day's report: the opening stock sits in the opening balance; Stock In counts only the purchase.
+    await setting("UPDATE settings SET opening_stock_date = $1 WHERE store_id = $S", [today]);
+    const csv = ((await S.get("/api/reports/export?format=csv&preset=today")).data as Buffer).toString();
+    await setting("UPDATE settings SET opening_stock_date = NULL WHERE store_id = $S");
+    expect(csv).toContain("Opening stock value,1000.00");
+    expect(csv).toContain("Cost of stock in,200.00");
+    expect(csv).toContain("Total stock value (closing),1200.00");
   });
 
   it("splits a delivery over expiry dates, takes the picked date (or the soonest) first, and undoes it on reversal", async () => {
@@ -1839,7 +1846,7 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     const x = await S.get("/api/expiry/report?scope=all&format=xlsx");
     expect((x.data as Buffer).subarray(0, 2).toString()).toBe("PK");
     // Another business never sees these dates.
-    expect((await owner.get("/api/expiry/report?scope=all")).data.report.rows.some((r: { item_name: string }) => r.item_name === "Peak Milk" && r.expiry_date === "2027-02-01")).toBe(false);
+    expect((await owner.get("/api/expiry/report?scope=all")).data.report.rows.some((r: { item_name: string; expiry_date: string }) => r.item_name === "Peak Milk" && r.expiry_date === "2027-02-01")).toBe(false);
   });
 
   it("records which company a stock out is for", async () => {
