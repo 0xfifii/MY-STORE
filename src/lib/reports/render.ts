@@ -5,6 +5,7 @@ import { reportToCsv } from "./csv";
 import { reportToXlsx } from "./xlsx";
 import { reportToPdf } from "./pdf";
 import { movementToPdf } from "./pdf-movement";
+import { inOutToCsv, inOutToPdf, inOutToXlsx, isInOut } from "./inout";
 import type { StoreSettings } from "../settings";
 
 export type ReportFormat = "pdf" | "xlsx" | "csv";
@@ -16,6 +17,8 @@ export const MIME: Record<ReportFormat, string> = {
 };
 
 export async function renderReport(data: ReportData, format: ReportFormat): Promise<Buffer> {
+  // Stock In and Stock Out reports are only about their own direction.
+  if (isInOut(data)) return format === "csv" ? inOutToCsv(data) : format === "xlsx" ? inOutToXlsx(data) : inOutToPdf(data);
   if (format === "csv") return reportToCsv(data);
   if (format === "xlsx") return reportToXlsx(data);
   return data.params.kind === "movement" ? movementToPdf(data) : reportToPdf(data);

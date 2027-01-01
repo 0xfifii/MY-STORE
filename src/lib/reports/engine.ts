@@ -508,7 +508,7 @@ export function sectionsFor(kind: ReportKind) {
     stockOut: kind === "full" || kind === "movement" || kind === "stock_out",
     corrections: kind === "full",
     // Every report ends with each item's opening → closing balance (closing carries forward as the next opening).
-    balances: true,
+    balances: kind !== "stock_in" && kind !== "stock_out",
     lowStock: kind === "full" || kind === "balance",
     general: true,
     highlights: kind !== "balance",

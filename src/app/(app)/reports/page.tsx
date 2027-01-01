@@ -28,6 +28,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const sec = sectionsFor(params.kind);
   const tz = s.timezone;
   const sm = report.summary;
+  const inOut = params.kind === "stock_in" || params.kind === "stock_out";
+  const top5 = <T extends { qty: string; value: string }>(rows: T[]) =>
+    [...rows].sort((a, b) => Number(b.qty) - Number(a.qty) || Number(b.value) - Number(a.value)).slice(0, 5);
 
   return (
     <div>
@@ -59,7 +62,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
         </div>
 
-        {/* General report: total stock */}
+        {inOut ? (
+          <div className="grid grid-cols-2 overflow-hidden border-b border-white/80 sm:grid-cols-3">
+            {params.kind === "stock_in"
+              ? <Sum label="Cost of stock in" value={m(sm.in_value)} sub={`${sm.in_count} entries`} tone="text-ok" strong />
+              : <Sum label="Cost of stock out" value={m(sm.out_value)} sub={`${sm.out_count} entries`} tone="text-burgundy" strong />}
+            <Sum label={params.kind === "stock_in" ? "Items stocked in" : "Items stocked out"} value={String(report.balances.length)} />
+            <Sum label="Company" value={params.company ?? "All"} />
+          </div>
+        ) : (<>
         <div className="grid grid-cols-2 overflow-hidden border-b border-white/80 sm:grid-cols-3 xl:grid-cols-6">
           <Sum label="Total stock value" value={m(sm.closing_value)} sub={`${report.stockStatus.items} items in store`} strong />
           <Sum label="Opening value" value={m(sm.opening_value)} />
@@ -75,6 +86,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         )}
         <p className="px-5 py-2 text-xs text-muted">Closing = Opening + Stock in − Stock out ± Corrections. Valued at weighted-average cost in {s.currency_code}.</p>
 
+        </>)}
         {/* One table: opening, stock in + cost, stock out + cost, closing */}
         {sec.balances && (
           <Section title={report.periodType === "day" ? "Stock sheet" : "Stock sheet for the whole period"} empty={!report.balances.length ? "No items." : null}>
@@ -122,7 +134,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         )}
 
         {/* General report: totals by category */}
-        {report.byCategory.length > 0 && (
+        {!inOut && report.byCategory.length > 0 && (
           <Section title="Total stock by category">
             <table className="w-full min-w-[640px] text-sm">
               <thead><tr className="text-left text-muted"><Th>Category</Th><Th right>Items</Th><Th right>Opening value</Th><Th right>Cost of stock in</Th><Th right>Cost of stock out</Th><Th right>Total stock value</Th><Th>Share</Th></tr></thead>
@@ -220,7 +232,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </Section>
         )}
 
-        {sec.highlights && (
+        {inOut && (
+          <div className="m-4 sm:m-5">
+            {params.kind === "stock_in"
+              ? <Highlights title="Top 5 most stocked in (by quantity)" verb="received" rows={top5(report.topIn)} m={m} tone="text-ok" />
+              : <Highlights title="Top 5 most stocked out (by quantity)" verb="issued" rows={top5(report.topOut)} m={m} tone="text-burgundy" />}
+          </div>
+        )}
+        {!inOut && sec.highlights && (
           <div className="m-4 grid grid-cols-1 gap-4 sm:m-5 md:grid-cols-2">
             <Highlights title="Most stocked in" verb="received" rows={report.topIn} m={m} tone="text-ok" />
             <Highlights title="Most stocked out" verb="issued" rows={report.topOut} m={m} tone="text-burgundy" />

@@ -413,12 +413,19 @@ describe("11. Reports reconcile with the ledger (acceptance 10, 11)", () => {
     expect(inAt).toBeGreaterThan(lines.findIndex((l) => l.startsWith("STOCK SHEET")));
     expect(lines[inAt + 2]).toMatch(/^1,Rice \(50kg bag\),/);
     expect(lines[outAt + 2]).toMatch(/^1,Rice \(50kg bag\),/);
-    // Stock-out-only report still shows each item's balance
+    // Stock-out report: only stock out. One sheet, then category, worker and the top five by quantity.
     const outOnly = await exportCsv("preset=today&kind=stock_out");
-    expect(outOnly).toContain("STOCK SHEET");
-    expect(outOnly).toMatch(/\r\nSTOCK OUT\r\n/);
-    expect(outOnly).not.toContain("STOCK IN AND STOCK OUT");
-    expect(outOnly).toContain("MOST STOCKED OUT");
+    expect(outOnly).toMatch(/\r\nSTOCK OUT SHEET\r\n/);
+    expect(outOnly).not.toContain("STOCK SHEET");
+    expect(outOnly).not.toMatch(/stock in/i);
+    expect(outOnly).not.toContain("Opening");
+    expect(outOnly).toContain("STOCK OUT BY CATEGORY");
+    expect(outOnly).toContain("STOCK TAKEN BY WORKER");
+    expect(outOnly).toContain("TOP 5 MOST STOCKED OUT (BY QUANTITY)");
+    const inOnly = await exportCsv("preset=today&kind=stock_in");
+    expect(inOnly).toMatch(/\r\nSTOCK IN SHEET\r\n/);
+    expect(inOnly).not.toMatch(/stock out/i);
+    expect(inOnly).toContain("TOP 5 MOST STOCKED IN (BY QUANTITY)");
   });
 
   it("weekly and monthly reports cover the right dates and are named accordingly", async () => {
@@ -1868,8 +1875,7 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     expect(pbText).toContain(ok1.data.txn.txn_no);
     expect(pbText).not.toContain(ps.data.txn.txn_no);
     expect(String(pb.headers.get("content-disposition") ?? "")).toContain("stock-out-palm-bite");
-    const item = (await S.get(`/api/items/${milk}`)).data.item;
-    expect(pbText).toContain(`Total stock value (closing),${Number(item.stock_value).toFixed(2)}`);
+    expect(pbText).not.toMatch(/stock in/i);
     // Stock in is tracked per company too.
     const inPs = await stockIn(S, milk, "3", "pcs", "100", { company: "Palmspring" });
     expect(inPs.status, JSON.stringify(inPs.data)).toBe(201);
