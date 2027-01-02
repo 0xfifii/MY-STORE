@@ -9,7 +9,7 @@ import { startTransition, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   LayoutDashboard, Boxes, FileBarChart, History, AlertTriangle, Tags, Truck, Users, Settings, Ruler, LogOut, Menu, ArchiveRestore,
-  HardHat, ChartPie, ClipboardCheck, Mail, Bell, ShieldCheck, X, Send, RefreshCcw, CalendarClock,
+  HardHat, ChartPie, ClipboardCheck, Mail, Bell, ShieldCheck, X, RefreshCcw, CalendarClock,
 } from "@/components/hand-icons";
 import { ActivityProvider, BellButton, UnreadBadge } from "./activity-bell";
 import { BusinessBanner } from "./business-banner";
@@ -29,7 +29,7 @@ const MAIN: NavItem[] = [
   { href: "/inventory", label: "Inventory", icon: Boxes, match: ["/inventory", "/items"], hint: "Every item, price and photo", keywords: ["items", "products"] },
   { href: "/stock-in", label: "Stock In", icon: StockInIcon, perm: "stock.in", hint: "Record stock received", keywords: ["receive", "purchase"] },
   { href: "/stock-out", label: "Stock Out", icon: StockOutIcon, perm: "stock.out", hint: "Record stock used or taken", keywords: ["issue", "usage"] },
-  { href: "/transfers", label: "Transfer", icon: Send, perm: "stock.out", hint: "Send items to another account", keywords: ["move", "branch", "account"] },
+  { href: "/input", label: "Input", icon: ClipboardCheck, perm: "stock.in", hint: "Add stock already in the store (not counted as Stock In)", keywords: ["opening", "opening stock", "input", "existing stock"] },
   { href: "/transactions", label: "Transactions", icon: History, perm: "page.transactions", hint: "Every stock in and out", keywords: ["history", "ledger"] },
   { href: "/low-stock", label: "Low Stock", icon: AlertTriangle, perm: "page.low_stock", hint: "What needs restocking", keywords: ["out of stock", "reorder"] },
   { href: "/expiry", label: "Expiry", icon: CalendarClock, perm: "page.low_stock", hint: "Expired and expiring stock", keywords: ["expiry", "expired", "best before", "date"] },

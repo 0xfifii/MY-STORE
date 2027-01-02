@@ -1824,6 +1824,23 @@ describe("99k. Opening stock day, expiry dates, company and the 2027 reset", () 
     expect(csv).toContain("Total stock value (closing),1200.00");
   });
 
+  it("Input adds stock as opening stock on any day; reports keep it out of Stock In", async () => {
+    const it0 = await S.post("/api/items", { name: "Input Beans", unit_id: units["pcs"], min_stock_level: "0", request_id: randomUUID() });
+    const beans = it0.data.id;
+    const inp = await stockIn(S, beans, "6", "pcs", "50", { as_input: true });
+    expect(inp.status, JSON.stringify(inp.data)).toBe(201);
+    const bought = await stockIn(S, beans, "2", "pcs", "50");
+    const rows = (await db.query("SELECT is_opening, source FROM stock_transactions WHERE id = ANY($1::bigint[]) ORDER BY id", [[inp.data.txn.id, bought.data.txn.id]])).rows;
+    expect(rows).toEqual([{ is_opening: true, source: "input" }, { is_opening: false, source: null }]);
+    expect(Number((await S.get(`/api/items/${beans}`)).data.item.quantity)).toBe(8);
+    const inRep = ((await S.get("/api/reports/export?format=csv&preset=today&kind=stock_in")).data as Buffer).toString();
+    expect(inRep).toContain(bought.data.txn.txn_no);
+    expect(inRep).not.toContain(inp.data.txn.txn_no);
+    const full = ((await S.get("/api/reports/export?format=csv&preset=today&kind=full")).data as Buffer).toString();
+    const line = full.split("\r\n").find((l) => l.includes("Input Beans"))!;
+    expect(line).toMatch(/,6,/);   // opening stock 6
+  });
+
   it("splits a delivery over expiry dates, takes the picked date (or the soonest) first, and undoes it on reversal", async () => {
     const r = await stockIn(S, milk, "8", "pcs", "100", { expiries: [{ date: "2027-03-01", quantity: "5" }, { date: "2027-02-01", quantity: "3" }] });
     expect(r.status, JSON.stringify(r.data)).toBe(201);

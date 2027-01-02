@@ -76,6 +76,8 @@ const optDay = z.string().trim().optional().nullable().transform((v) => (v ? v :
   .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: "Invalid expiry date" });
 
 export const stockInSchema = z.object({
+  /** Input: stock already in the store, recorded as opening stock. Reports keep it out of Stock In. */
+  as_input: z.boolean().optional().default(false),
   /** Which company the stock is for (Palmspring or Palm Bite), when the account serves both. */
   company: z.string().trim().max(80).optional().nullable().transform((v) => (v ? v : null)),
   expiries: expiryLines,
@@ -153,6 +155,7 @@ export const stockOutBatchSchema = z.object({
 
 /** Several items received at once (up to 20 lines), each with its own quantity, unit and cost. */
 export const stockInBatchSchema = z.object({
+  as_input: z.boolean().optional().default(false),
   company: z.string().trim().max(80).optional().nullable().transform((v) => (v ? v : null)),
   supplier_id: optInt,
   supplier_name: optText(200),

@@ -36,7 +36,6 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     <div>
       <PageHeader title="Reports" description="Daily, weekly or monthly. Pick a period and filters, then view or download."
         actions={<div className="flex gap-4">
-          <Link href="/transfers#report" className="text-sm font-semibold text-burgundy hover:underline">Transfer report</Link>
           <Link href="/reports/history" className="text-sm font-semibold text-burgundy hover:underline">Report History</Link>
         </div>} />
       <DailyReports />

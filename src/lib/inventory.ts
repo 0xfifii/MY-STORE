@@ -504,6 +504,11 @@ async function setCompany(client: PoolClient, company: string | null) {
   await client.query("SELECT set_config('palm.company', $1, true)", [match ?? ""]);
 }
 
+/** Input entries: opening stock for stock already in the store, tagged so reports keep it out of Stock In. */
+async function setInput(client: PoolClient, on: boolean) {
+  await client.query("SELECT set_config('mystore.source', $1, true)", [on ? "input" : ""]);
+}
+
 async function setExpiry(client: PoolClient, expiries: { date: string; quantity: string }[] | null, pick: string | null) {
   await client.query("SELECT set_config('palm.expiries', $1, true), set_config('palm.expiry_date', $2, true)",
     [expiries && expiries.length ? JSON.stringify(expiries.map((e) => ({ date: e.date, quantity: e.quantity.replace(/,/g, "") }))) : "", pick ?? ""]);
@@ -515,8 +520,9 @@ export async function recordStockIn(input: z.infer<typeof stockInSchema>, userId
       const s = await client.query("SELECT name FROM suppliers WHERE id = $1", [input.supplier_id]);
       if (!s.rowCount) throw new AppError("INVALID_SUPPLIER", "Supplier not found.");
     }
-    const opening = await isOpeningDay(client, input.occurred_at);
+    const opening = input.as_input || (await isOpeningDay(client, input.occurred_at));
     await setCompany(client, input.company);
+    await setInput(client, input.as_input);
     await setExpiry(client, input.expiries, null);
     const { rows } = await client.query(
       "SELECT id::text, txn_no FROM stock_in($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
@@ -541,8 +547,9 @@ export async function recordStockInBatch(input: z.infer<typeof stockInBatchSchem
     const names = new Map(
       (await client.query<{ id: string; name: string }>("SELECT id::text, name FROM items WHERE id = ANY($1::uuid[])", [ids])).rows.map((r) => [r.id, r.name]),
     );
-    const opening = await isOpeningDay(client, input.occurred_at);
+    const opening = input.as_input || (await isOpeningDay(client, input.occurred_at));
     await setCompany(client, input.company);
+    await setInput(client, input.as_input);
     const out: { id: string; txn_no: string; item_id: string }[] = [];
     for (const [i, l] of input.lines.entries()) {
       const name = names.get(l.item_id);

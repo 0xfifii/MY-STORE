@@ -377,9 +377,9 @@ export async function buildReport(params: ReportParams, settings?: StoreSettings
   );
 
   const openDay = (await queryOne<{ d: string | null }>("SELECT opening_stock_date::text AS d FROM settings LIMIT 1"))?.d ?? null;
-  const isOpeningDayStock = (t: { txn_type: string; is_opening: boolean; occurred_at: string }) =>
-    t.txn_type === "stock_in" && t.is_opening && !!openDay &&
-    new Date(t.occurred_at).toLocaleDateString("en-CA", { timeZone: tz }) === openDay;
+  const isOpeningDayStock = (t: { txn_type: string; is_opening: boolean; occurred_at: string; source: string | null }) =>
+    t.txn_type === "stock_in" && t.is_opening && (t.source === "input" ||
+      (!!openDay && new Date(t.occurred_at).toLocaleDateString("en-CA", { timeZone: tz }) === openDay));
   const stockIn = txns.filter((t) => t.txn_type === "stock_in" && !isOpeningDayStock(t) && sameCo(t));
   const stockOut = txns.filter((t) => t.txn_type === "stock_out" && outMatch(t));
   const corrections = txns.filter((t) => t.txn_type === "reversal" || t.txn_type === "revaluation");

@@ -41,9 +41,11 @@ export function nowLocalInput() {
 }
 
 export function StockMoveForm({
-  mode, initialItemId, onDone, embedded,
+  mode, initialItemId, onDone, embedded, asInput = false,
 }: {
   mode: Mode;
+  /** Input: stock already in the store, recorded as opening stock (not Stock In on reports). */
+  asInput?: boolean;
   initialItemId?: string | null;
   onDone?: (result: { item: FullItem }) => void;
   embedded?: boolean;
@@ -167,7 +169,7 @@ export function StockMoveForm({
   if (mode === "in" && expiryDup) problems.push("Each expiry date can only be used once.");
   if (mode === "in" && qtyValid && expirySum > Number(qty.replace(/,/g, "")) + 1e-9) problems.push(`The expiry quantities add up to more than the ${formatQty(qty)} ${unit?.symbol ?? ""} received.`);
   const moveDay = (dateTouched && occurredAt ? occurredAt : nowLocalInput()).slice(0, 10);
-  const isOpening = mode === "in" && !!app.openingStockDate && moveDay === app.openingStockDate;
+  const isOpening = mode === "in" && !asInput && !!app.openingStockDate && moveDay === app.openingStockDate;
   const pickedBatch = batches.find((b) => b.expiry_date === pickExpiry) ?? null;
 
   const review = (e: React.FormEvent) => {
@@ -192,6 +194,7 @@ export function StockMoveForm({
               occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
               reference, notes, request_id: requestId,
               expiries: expiryRows.map((e) => ({ date: e.date, quantity: e.quantity })),
+              as_input: asInput,
               company: company && company !== WHOLE_STORE ? company : null,
             }
           : {
@@ -232,7 +235,7 @@ export function StockMoveForm({
     if (!keepItem) { setItemId(null); setReason(""); setWorkerId(""); }
   };
 
-  const verb = mode === "in" ? "Receive" : "Issue";
+  const verb = asInput ? "Input" : mode === "in" ? "Receive" : "Issue";
   const Icon = mode === "in" ? StockInIcon : StockOutIcon;
 
   // ---------------------------------------------------------------- no item yet
@@ -347,6 +350,11 @@ export function StockMoveForm({
             )}
             {mode === "out" && batches.length > 0 && (
               <p className="mt-1 text-sm">Expiry date: <strong>{pickedBatch ? fmtDay(pickedBatch.expiry_date) : "soonest first"}</strong></p>
+            )}
+            {asInput && (
+              <p className="mt-3 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold text-ink ring-1 ring-burgundy/25" data-testid="input-note">
+                Input: added as opening stock. It won&apos;t show as Stock In on reports.
+              </p>
             )}
             {isOpening && (
               <p className="mt-3 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold text-ink ring-1 ring-burgundy/25" data-testid="opening-note">

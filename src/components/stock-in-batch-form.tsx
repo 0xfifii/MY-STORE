@@ -38,7 +38,7 @@ function costFor(item: LineItem, u: UnitOpt | undefined) {
  * Several items received at once: pick the supplier once, then add up to 20 lines, each with its own item,
  * quantity, unit and cost per unit. Everything is saved together, so either all lines are recorded or none.
  */
-export function StockInBatchForm() {
+export function StockInBatchForm({ asInput = false }: { asInput?: boolean } = {}) {
   const app = useApp();
   const canBackdate = app.can("stock.backdate");
   const toast = useToast();
@@ -113,7 +113,7 @@ export function StockInBatchForm() {
     if (ex.some((e) => !e.date || !isValidQty(e.quantity))) problems.push(`Line ${i + 1}, ${l.item!.name}: each expiry date needs a date and a quantity.`);
     else if (isValidQty(l.qty) && ex.reduce((t, e) => t + Number(clean(e.quantity)), 0) > Number(clean(l.qty)) + 1e-9) problems.push(`Line ${i + 1}, ${l.item!.name}: the expiry quantities add up to more than received.`);
   });
-  const openingDay = !!app.openingStockDate && (dateTouched && occurredAt ? occurredAt : nowLocalInput()).slice(0, 10) === app.openingStockDate;
+  const openingDay = !asInput && !!app.openingStockDate && (dateTouched && occurredAt ? occurredAt : nowLocalInput()).slice(0, 10) === app.openingStockDate;
   if (dateTouched && occurredAt && new Date(occurredAt).getTime() > Date.now() + 5 * 60000) problems.push("The date can't be in the future.");
   const totalValue = filled.reduce((a, l) => a + lineTotal(l), 0);
   const supplierLabel = suppliers.find((s) => String(s.id) === supplierId)?.name ?? supplierName;
@@ -133,7 +133,7 @@ export function StockInBatchForm() {
       const res = await api<{ txns: { txn_no: string; item_id: string }[]; items: Saved[] }>("/api/stock/in/batch", {
         method: "POST",
         json: {
-          supplier_id: supplierId || null, supplier_name: supplierId ? null : supplierName, reference, company: company && company !== WHOLE_STORE ? company : null,
+          supplier_id: supplierId || null, supplier_name: supplierId ? null : supplierName, reference, company: company && company !== WHOLE_STORE ? company : null, as_input: asInput,
           occurred_at: dateTouched && occurredAt ? new Date(occurredAt).toISOString() : null,
           lines: filled.map((l) => ({ item_id: l.item!.id, quantity: clean(l.qty), unit_id: l.unitId, unit_cost: clean(l.cost) || "0", notes: l.notes, request_id: l.requestId,
             expiries: l.expiries.filter((e) => e.date || e.quantity).map((e) => ({ date: e.date, quantity: clean(e.quantity) })) })),
@@ -197,7 +197,12 @@ export function StockInBatchForm() {
     return (
       <div>
         <div className="rounded-3xl bg-rose p-5 ring-1 ring-burgundy/15">
-          <p className="font-semibold">Receive {filled.length} item{filled.length === 1 ? "" : "s"}{supplierLabel ? ` from ${supplierLabel}` : ""}?</p>
+          {asInput && (
+            <p className="mb-2 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold ring-1 ring-burgundy/25" data-testid="input-note">
+              Input: added as opening stock. It won&apos;t show as Stock In on reports.
+            </p>
+          )}
+          <p className="font-semibold">{asInput ? "Input" : "Receive"} {filled.length} item{filled.length === 1 ? "" : "s"}{supplierLabel ? ` from ${supplierLabel}` : ""}?</p>
           {company && <p className="mt-1 text-sm">For <strong>{company === WHOLE_STORE ? "the whole store" : company}</strong></p>}
           {openingDay && (
             <p className="mt-2 rounded-xl bg-burgundy/10 px-3 py-2 text-sm font-semibold ring-1 ring-burgundy/25" data-testid="opening-note">
